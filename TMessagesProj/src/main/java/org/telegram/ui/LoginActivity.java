@@ -1680,20 +1680,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         onAuthSuccess(res, false);
     }
 
-    public void completeXenongramQrLogin(TLRPC.TL_auth_authorization res) {
-        onAuthSuccess(res, false);
-    }
-
-    public void openXenongramQrPasswordStep(TL_account.Password password) {
-        if (password == null) return;
-        Bundle bundle = new Bundle();
-        SerializedData data = new SerializedData(password.getObjectSize());
-        password.serializeToStream(data);
-        bundle.putString("password", Utilities.bytesToHex(data.toByteArray()));
-        bundle.putString("phoneFormated", "");
-        setPage(VIEW_PASSWORD, true, bundle, false);
-    }
-
     private boolean pendingSwitchingAccount;
 
     private void onAuthSuccess(TLRPC.TL_auth_authorization res, boolean afterSignup) {
@@ -2558,29 +2544,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 });
             }
 
-            if (activityMode == MODE_LOGIN) {
-                android.widget.TextView xgQrBtn = new android.widget.TextView(context);
-                xgQrBtn.setText("📱 Войти по QR-коду (быстро, без SMS)");
-                xgQrBtn.setTextColor(android.graphics.Color.WHITE);
-                xgQrBtn.setGravity(Gravity.CENTER);
-                xgQrBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-                xgQrBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-                xgQrBtn.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(11), AndroidUtilities.dp(16), AndroidUtilities.dp(11));
-                xgQrBtn.setBackground(org.xenongram.XenongramTheme.createAccentPillDrawable(14));
-                xgQrBtn.setOnClickListener(v -> org.xenongram.XenongramQrLoginDialog.show(getParentActivity(), currentAccount, LoginActivity.this));
-                addView(xgQrBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 14, 16, 6));
-
-                android.widget.TextView xgProxyBtn = new android.widget.TextView(context);
-                xgProxyBtn.setText("🌐 Настроить прокси");
-                xgProxyBtn.setTextColor(0xDDFFFFFF);
-                xgProxyBtn.setGravity(Gravity.CENTER);
-                xgProxyBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-                xgProxyBtn.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(8), AndroidUtilities.dp(14), AndroidUtilities.dp(8));
-                xgProxyBtn.setBackground(org.xenongram.XenongramTheme.createGlassCardDrawable(12, 0x44FFFFFF, false));
-                xgProxyBtn.setOnClickListener(v -> presentFragment(new ProxyListActivity()));
-                addView(xgProxyBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 4, 16, 6));
-            }
-
             if (bottomMargin > 0 && !AndroidUtilities.isSmallScreen()) {
                 Space bottomSpacer = new Space(context);
                 bottomSpacer.setMinimumHeight(AndroidUtilities.dp(bottomMargin));
@@ -3275,18 +3238,22 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 }
                 needHideProgress(false);
                 if (getParentActivity() != null) {
-                    String st = org.xenongram.XenongramQrLoginDialog.describeConnectionState(
-                            ConnectionsManager.getInstance(currentAccount).getConnectionState());
-                    AlertDialog.Builder b = new AlertDialog.Builder(getParentActivity());
-                    b.setTitle("Сервер Telegram не отвечает");
-                    b.setMessage(st + "\n\nЗапрос кода по номеру превысил 15 сек. Вы можете настроить прокси или мгновенно войти по QR-коду с ПК/другого устройства.");
-                    b.setPositiveButton("Войти по QR", (d, w) -> org.xenongram.XenongramQrLoginDialog.show(getParentActivity(), currentAccount, LoginActivity.this));
-                    b.setNeutralButton("Прокси", (d, w) -> presentFragment(new ProxyListActivity()));
-                    b.setNegativeButton("Закрыть", null);
-                    showDialog(b.create());
+                    int state = ConnectionsManager.getInstance(currentAccount).getConnectionState();
+                    String stateLabel;
+                    if (state == ConnectionsManager.ConnectionStateWaitingForNetwork) {
+                        stateLabel = "Ожидание сети";
+                    } else if (state == ConnectionsManager.ConnectionStateConnectingToProxy) {
+                        stateLabel = "Подключение к прокси";
+                    } else if (state == ConnectionsManager.ConnectionStateConnecting) {
+                        stateLabel = "Подключение к серверам Telegram";
+                    } else {
+                        stateLabel = "Подключено (код " + state + ")";
+                    }
+                    needShowAlert(getString(R.string.AppName),
+                            "Сервер Telegram не ответил за 20 сек.\nСтатус: " + stateLabel + "\nПроверьте интернет или прокси.");
                 }
             };
-            AndroidUtilities.runOnUIThread(xgTimeoutTask, 15000);
+            AndroidUtilities.runOnUIThread(xgTimeoutTask, 20000);
             int reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 if (xgSendCodeCompleted[0]) {
                     return;
@@ -3349,12 +3316,18 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         } else if (error.text.startsWith("FLOOD_WAIT")) {
                             needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString("FloodWait", R.string.FloodWait));
                         } else if (error.code != -1000) {
-                            AlertsCreator.processError(currentAccount, error, LoginActivity.this, req, phoneInputData.phoneNumber);
+                            Dialog errDialog = AlertsCreator.processError(currentAccount, error, LoginActivity.this, req, phoneInputData.phoneNumber);
+                            if (errDialog == null) {
+                                needShowAlert(getString(R.string.RestorePasswordNoEmailTitle),
+                                        getString(R.string.ErrorOccurred) + "\n(" + error.code + ") " + error.text);
+                            }
                         } else {
-                            needShowAlert(getString(R.string.AppName), "Ошибка сети (" + error.code + "): " + error.text + "\nПопробуйте Прокси или вход по QR-коду.");
+                            needShowAlert(getString(R.string.RestorePasswordNoEmailTitle),
+                                    getString(R.string.ErrorOccurred) + "\n(" + error.code + ") " + error.text);
                         }
                     } else {
-                        needShowAlert(getString(R.string.AppName), "Не удалось отправить код (ошибка " + error.code + "). Попробуйте Прокси или вход по QR-коду.");
+                        needShowAlert(getString(R.string.RestorePasswordNoEmailTitle),
+                                getString(R.string.ErrorOccurred) + "\n(" + error.code + ")");
                     }
                 }
                 if (!isRequestingFirebaseSms) {

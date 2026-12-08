@@ -159,6 +159,11 @@ android {
 
         multiDexEnabled true
 
+        def xgApiId = (System.getenv("TELEGRAM_API_ID") ?: getProps("TELEGRAM_API_ID") ?: "4").toString().trim()
+        def xgApiHash = (System.getenv("TELEGRAM_API_HASH") ?: getProps("TELEGRAM_API_HASH") ?: "014b35b6184100b085b0d0572f9b5103").toString().trim()
+        buildConfigField "int", "APP_ID", xgApiId
+        buildConfigField "String", "APP_HASH", "\"" + xgApiHash + "\""
+
         ndk {
             abiFilters "arm64-v8a"
         }
