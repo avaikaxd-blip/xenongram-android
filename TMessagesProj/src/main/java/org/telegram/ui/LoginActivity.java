@@ -1680,6 +1680,20 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         onAuthSuccess(res, false);
     }
 
+    public void completeXenongramQrLogin(TLRPC.TL_auth_authorization res) {
+        onAuthSuccess(res, false);
+    }
+
+    public void openXenongramQrPasswordStep(TL_account.Password password) {
+        if (password == null) return;
+        Bundle bundle = new Bundle();
+        SerializedData data = new SerializedData(password.getObjectSize());
+        password.serializeToStream(data);
+        bundle.putString("password", Utilities.bytesToHex(data.toByteArray()));
+        bundle.putString("phoneFormated", "");
+        setPage(VIEW_PASSWORD, true, bundle, false);
+    }
+
     private boolean pendingSwitchingAccount;
 
     private void onAuthSuccess(TLRPC.TL_auth_authorization res, boolean afterSignup) {
@@ -1808,6 +1822,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             return;
         }
         if (res.type instanceof TLRPC.TL_auth_sentCodeTypeFirebaseSms && !res.type.verifiedFirebase && !isRequestingFirebaseSms) {
+            // Xenongram fork: never block in Google Play Integrity / SafetyNet attestation; immediately fallback to app/SMS/call code.
+            isRequestingFirebaseSms = true;
+            resendCodeFromSafetyNet(params, res, "FIREBASE_DISABLED");
+            return;
+        }
+        if (false && res.type instanceof TLRPC.TL_auth_sentCodeTypeFirebaseSms) {
             if (PushListenerController.GooglePushListenerServiceProvider.INSTANCE.hasServices()) {
                 TLRPC.TL_auth_sentCodeTypeFirebaseSms r = (TLRPC.TL_auth_sentCodeTypeFirebaseSms) res.type;
                 needShowProgress(0);
@@ -2538,6 +2558,29 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 });
             }
 
+            if (activityMode == MODE_LOGIN) {
+                android.widget.TextView xgQrBtn = new android.widget.TextView(context);
+                xgQrBtn.setText("📱 Войти по QR-коду (быстро, без SMS)");
+                xgQrBtn.setTextColor(android.graphics.Color.WHITE);
+                xgQrBtn.setGravity(Gravity.CENTER);
+                xgQrBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+                xgQrBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                xgQrBtn.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(11), AndroidUtilities.dp(16), AndroidUtilities.dp(11));
+                xgQrBtn.setBackground(org.xenongram.XenongramTheme.createAccentPillDrawable(14));
+                xgQrBtn.setOnClickListener(v -> org.xenongram.XenongramQrLoginDialog.show(getParentActivity(), currentAccount, LoginActivity.this));
+                addView(xgQrBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 14, 16, 6));
+
+                android.widget.TextView xgProxyBtn = new android.widget.TextView(context);
+                xgProxyBtn.setText("🌐 Настроить прокси");
+                xgProxyBtn.setTextColor(0xDDFFFFFF);
+                xgProxyBtn.setGravity(Gravity.CENTER);
+                xgProxyBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+                xgProxyBtn.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(8), AndroidUtilities.dp(14), AndroidUtilities.dp(8));
+                xgProxyBtn.setBackground(org.xenongram.XenongramTheme.createGlassCardDrawable(12, 0x44FFFFFF, false));
+                xgProxyBtn.setOnClickListener(v -> presentFragment(new ProxyListActivity()));
+                addView(xgProxyBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 4, 16, 6));
+            }
+
             if (bottomMargin > 0 && !AndroidUtilities.isSmallScreen()) {
                 Space bottomSpacer = new Space(context);
                 bottomSpacer.setMinimumHeight(AndroidUtilities.dp(bottomMargin));
@@ -3120,10 +3163,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             TLRPC.TL_codeSettings settings = new TLRPC.TL_codeSettings();
             settings.allow_flashcall = simcardAvailable && allowCall && allowCancelCall && allowReadCallLog;
             settings.allow_missed_call = simcardAvailable && allowCall;
-            settings.allow_app_hash = settings.allow_firebase = PushListenerController.GooglePushListenerServiceProvider.INSTANCE.hasServices();
-            if (forceDisableSafetyNet || TextUtils.isEmpty(BuildVars.SAFETYNET_KEY)) {
-                settings.allow_firebase = false;
-            }
+            // Xenongram fork: disable Firebase/AppHash attestation so auth.sendCode never hangs on Play Integrity.
+            settings.allow_app_hash = false;
+            settings.allow_firebase = false;
 
             ArrayList<TLRPC.TL_auth_authorization> loginTokens = AuthTokensHelper.getSavedLogInTokens();
             if (loginTokens != null) {
@@ -3220,7 +3262,37 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             phoneInputData.phoneNumber = "+" + codeField.getText() + " " + phoneField.getText();
             phoneInputData.country = currentCountry;
             phoneInputData.patterns = phoneFormatMap.get(codeField.getText().toString());
+            final boolean[] xgSendCodeCompleted = new boolean[] { false };
+            final int[] xgSendCodeReqId = new int[] { 0 };
+            final Runnable xgTimeoutTask = () -> {
+                if (xgSendCodeCompleted[0] || !nextPressed) {
+                    return;
+                }
+                xgSendCodeCompleted[0] = true;
+                nextPressed = false;
+                if (xgSendCodeReqId[0] != 0) {
+                    ConnectionsManager.getInstance(currentAccount).cancelRequest(xgSendCodeReqId[0], true);
+                }
+                needHideProgress(false);
+                if (getParentActivity() != null) {
+                    String st = org.xenongram.XenongramQrLoginDialog.describeConnectionState(
+                            ConnectionsManager.getInstance(currentAccount).getConnectionState());
+                    AlertDialog.Builder b = new AlertDialog.Builder(getParentActivity());
+                    b.setTitle("Сервер Telegram не отвечает");
+                    b.setMessage(st + "\n\nЗапрос кода по номеру превысил 15 сек. Вы можете настроить прокси или мгновенно войти по QR-коду с ПК/другого устройства.");
+                    b.setPositiveButton("Войти по QR", (d, w) -> org.xenongram.XenongramQrLoginDialog.show(getParentActivity(), currentAccount, LoginActivity.this));
+                    b.setNeutralButton("Прокси", (d, w) -> presentFragment(new ProxyListActivity()));
+                    b.setNegativeButton("Закрыть", null);
+                    showDialog(b.create());
+                }
+            };
+            AndroidUtilities.runOnUIThread(xgTimeoutTask, 15000);
             int reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                if (xgSendCodeCompleted[0]) {
+                    return;
+                }
+                xgSendCodeCompleted[0] = true;
+                AndroidUtilities.cancelRunOnUIThread(xgTimeoutTask);
                 nextPressed = false;
                 if (error == null) {
                     if (response instanceof TLRPC.TL_auth_sentCodeSuccess) {
@@ -3278,13 +3350,18 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString("FloodWait", R.string.FloodWait));
                         } else if (error.code != -1000) {
                             AlertsCreator.processError(currentAccount, error, LoginActivity.this, req, phoneInputData.phoneNumber);
+                        } else {
+                            needShowAlert(getString(R.string.AppName), "Ошибка сети (" + error.code + "): " + error.text + "\nПопробуйте Прокси или вход по QR-коду.");
                         }
+                    } else {
+                        needShowAlert(getString(R.string.AppName), "Не удалось отправить код (ошибка " + error.code + "). Попробуйте Прокси или вход по QR-коду.");
                     }
                 }
                 if (!isRequestingFirebaseSms) {
                     needHideProgress(false);
                 }
             }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin | ConnectionsManager.RequestFlagTryDifferentDc | ConnectionsManager.RequestFlagEnableUnauthorized);
+            xgSendCodeReqId[0] = reqId;
             needShowProgress(reqId);
         }
 
