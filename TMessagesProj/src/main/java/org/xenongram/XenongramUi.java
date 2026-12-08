@@ -853,10 +853,9 @@ public final class XenongramUi {
             this.backgroundPaddingLeft = 0;
             this.backgroundPaddingTop = 0;
             this.useBackgroundTopPadding = false;
-            this.applyTopPadding = false;
-            this.applyBottomPadding = false;
-            this.focusable = true;
-            this.focusableSoftInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+            setApplyTopPadding(false);
+            setApplyBottomPadding(false);
+            setFocusable(true);
             setCustomView(sheetRoot);
             setAllowNestedScroll(scrollable);
         }
