@@ -5417,6 +5417,13 @@ public class Theme {
         if (themeInfo == null) {
             return;
         }
+        if (org.xenongram.XenongramConfig.isLiquidGlassEnabled() && !themeInfo.isDark()) {
+            ThemeInfo darkOverride = org.xenongram.XenongramTheme.resolveDarkThemeInfo(themeInfo);
+            if (darkOverride != null && darkOverride != themeInfo) {
+                applyTheme(darkOverride, save, removeWallpaperOverride, true);
+                return;
+            }
+        }
         applyThemeGeneration++;
         ThemeEditorView editorView = ThemeEditorView.getInstance();
         if (editorView != null) {
@@ -5545,6 +5552,13 @@ public class Theme {
                 onDone.run();
             }
             return;
+        }
+        if (org.xenongram.XenongramConfig.isLiquidGlassEnabled() && !themeInfo.isDark()) {
+            ThemeInfo darkOverride = org.xenongram.XenongramTheme.resolveDarkThemeInfo(themeInfo);
+            if (darkOverride != null && darkOverride != themeInfo) {
+                applyThemeInBackground(darkOverride, save, removeWallpaperOverride, true, onDone);
+                return;
+            }
         }
         ThemeEditorView editorView = ThemeEditorView.getInstance();
         if (editorView != null) {
@@ -5874,6 +5888,7 @@ public class Theme {
         applyCalculatedTableColors(currentColorsNoAccent, colors, currentTheme.isDark());
         applyCalculatedArticleCodeColors(currentColorsNoAccent, colors, currentTheme.isDark());
         shouldDrawGradientIcons = gradientIcons;
+        org.xenongram.XenongramTheme.applyPaletteToTable(colors);
         currentColors = colors;
         if (!messages) {
             boolean async = !(LaunchActivity.getLastFragment() instanceof ChatActivity);
@@ -6394,6 +6409,15 @@ public class Theme {
     }
 
     public static void checkAutoNightThemeConditions(boolean force) {
+        if (org.xenongram.XenongramConfig.isLiquidGlassEnabled()) {
+            if (currentTheme != null && !currentTheme.isDark()) {
+                ThemeInfo darkInfo = org.xenongram.XenongramTheme.resolveDarkThemeInfo(currentTheme);
+                if (darkInfo != null && darkInfo != currentTheme) {
+                    applyTheme(darkInfo, false, true);
+                }
+            }
+            return;
+        }
         if (previousTheme != null || changingWallpaper) {
             return;
         }
@@ -8733,16 +8757,16 @@ public class Theme {
             if (provider.isCompactMode()) {
                 final Integer compactColor = getCompactColor(key, provider);
                 if (compactColor != null) {
-                    return compactColor;
+                    return org.xenongram.XenongramTheme.resolveThemedColor(key, compactColor, true);
                 }
             }
-            return provider.getColor(key);
+            return org.xenongram.XenongramTheme.resolveThemedColor(key, provider.getColor(key), true);
         }
         return getColor(key);
     }
 
     public static int getCurrentColor(int key) {
-        return currentColors.get(key);
+        return org.xenongram.XenongramTheme.resolveThemedColor(key, currentColors.get(key), true);
     }
 
     public static int getColor(int key) {
@@ -8758,18 +8782,18 @@ public class Theme {
             // compact mode swaps some message colors for its own keys, see getCompactColor
             final Integer compactColor = getCompactColor(key, null);
             if (compactColor != null) {
-                return compactColor;
+                return org.xenongram.XenongramTheme.resolveThemedColor(key, compactColor, true);
             }
         }
         if (!ignoreAnimation && animatingColors != null) {
             int index = animatingColors.indexOfKey(key);
             if (index >= 0) {
                 int animColor = animatingColors.valueAt(index);
-                return currentTheme != null ? org.xenongram.XenongramTheme.resolveThemedColor(key, animColor, currentTheme.isDark()) : animColor;
+                return org.xenongram.XenongramTheme.resolveThemedColor(key, animColor, true);
             }
         }
         int resolved = getColorFromTable(currentColors, key, isDefault);
-        return currentTheme != null ? org.xenongram.XenongramTheme.resolveThemedColor(key, resolved, currentTheme.isDark()) : resolved;
+        return org.xenongram.XenongramTheme.resolveThemedColor(key, resolved, true);
     }
 
     /**
@@ -9227,6 +9251,13 @@ public class Theme {
             boolean local
     ) {
         BackgroundDrawableSettings settings = new BackgroundDrawableSettings();
+        if (org.xenongram.XenongramConfig.isLiquidGlassEnabled() && (overrideWallpaper == null || overrideWallpaper.isDefault())) {
+            settings.wallpaper = org.xenongram.XenongramTheme.getChatWallpaperDrawable();
+            settings.isCustomTheme = true;
+            settings.isWallpaperMotion = false;
+            settings.isPatternWallpaper = false;
+            return settings;
+        }
         settings.wallpaper = local ? null : wallpaper;
         boolean overrideTheme = (!hasPreviousTheme || isApplyingAccent) && overrideWallpaper != null;
         if (overrideWallpaper != null) {
@@ -9607,6 +9638,10 @@ public class Theme {
     }
 
     public static Drawable getCachedWallpaperNonBlocking() {
+        if (org.xenongram.XenongramConfig.isLiquidGlassEnabled()
+                && (currentTheme == null || currentTheme.overrideWallpaper == null || currentTheme.overrideWallpaper.isDefault())) {
+            return org.xenongram.XenongramTheme.getChatWallpaperDrawable();
+        }
         if (themedWallpaper != null) {
             return themedWallpaper;
         } else {

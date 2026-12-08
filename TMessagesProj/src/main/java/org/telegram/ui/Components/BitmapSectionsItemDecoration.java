@@ -547,7 +547,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             canvas.drawRoundRect(rect, radius, radius, sectionPaint);
             return;
         }
-        if (rect.width() > 8f && rect.height() > 8f && alpha > 0.05f) {
+        if (drawBackground && rect.width() > 8f && rect.height() > 8f && alpha > 0.05f) {
             if (xgGlassRectsCount + 5 > xgGlassRects.length) {
                 final float[] expanded = new float[xgGlassRects.length * 2];
                 System.arraycopy(xgGlassRects, 0, expanded, 0, xgGlassRectsCount);
@@ -570,7 +570,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
                 canvas.drawRect(rect, sectionPaint);
             }
         } else {
-            drawSectionBackground.run(canvas, rect, 0.0f, 0.0f, alpha);
+            drawSectionBackground.run(canvas, rect, radius, radius, alpha);
         }
     }
 
@@ -675,7 +675,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
 
     @Override
     public void onDrawOver(@NonNull Canvas canvas, @NonNull RecyclerView recyclerView, @NonNull RecyclerView.State state) {
-        if (recyclerView != parent || radius <= 0.0f) return;
+        if (recyclerView != parent || radius <= 0.0f || !drawBackground) return;
         updateBackgroundColor();
         ensureBitmaps();
         collectingCornerVertices = drawBackground && drawingMode == RecyclerListView.SectionsDrawingMode.DRAW_VERTICES;

@@ -74,6 +74,7 @@ public class XenongramStudioActivity extends BaseFragment {
 
         // 1. Live Interactive Liquid Glass Preview Card
         LiveGlassPreviewView previewView = new LiveGlassPreviewView(context);
+        XenongramUi.applyRoundOutline(previewView, 20f);
         LinearLayout.LayoutParams pvp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(208));
         pvp.setMargins(0, 0, 0, AndroidUtilities.dp(14));

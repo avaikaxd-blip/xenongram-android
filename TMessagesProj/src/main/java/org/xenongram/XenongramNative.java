@@ -16,9 +16,9 @@ public final class XenongramNative {
     private static volatile boolean triedLoad = false;
 
     private static final String[] MARKETAPP_CODE_HASHES = new String[] {
-            "d264257a440d494954771f66f69996d1e2b330992d6998a19c5303d3c01e4a0c",
-            "83d76444c772d4459c5b22e335c36918679f93f861d8627d779850c9f5b28395",
-            "f83c7c8589a38b7f5a308c9d0df6989b44ef5eb143f268908702e61d6b80e9b7",
+            "f7bc366e0fa8d92dce6b3b1d180531df0c06ee15a9606d51a16af4f1273b3540",
+            "702cbc3cf73ecf602818743a4bdf4dbf657e7b06fd3e0a5844f0564c8d024ecc",
+            "090aeb5cc76bdd66f4d7500ffe2792d3c5bebb33e844794d2880b95f13295e80",
             "bb10167a2387dde4502dfd3b26aa02de9b7e411b0d3d0e8732438a42601dd3ce"
     };
 
@@ -76,17 +76,11 @@ public final class XenongramNative {
         }
     }
 
-    public static boolean tonIsMarketappCodeHex(String codeHex) {
-        if (codeHex == null || codeHex.isEmpty()) {
+    public static boolean tonIsMarketappCodeHash(String codeHashHex) {
+        if (codeHashHex == null || codeHashHex.isEmpty()) {
             return false;
         }
-        ensureLoaded();
-        if (loaded) {
-            try {
-                return nativeTonIsMarketappCodeHex(codeHex);
-            } catch (Throwable ignored) {}
-        }
-        String norm = codeHex.trim().toLowerCase(Locale.US);
+        String norm = codeHashHex.trim().toLowerCase(Locale.US);
         if (norm.startsWith("0x")) {
             norm = norm.substring(2);
         }
@@ -94,6 +88,49 @@ public final class XenongramNative {
             if (h.equals(norm)) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    public static double measureLuminance(Bitmap bmp) {
+        if (bmp == null || bmp.isRecycled()) {
+            return 24.0;
+        }
+        try {
+            Bitmap tiny = Bitmap.createScaledBitmap(bmp, 16, 16, true);
+            int w = tiny.getWidth();
+            int h = tiny.getHeight();
+            int[] px = new int[w * h];
+            tiny.getPixels(px, 0, w, 0, 0, w, h);
+            double sum = 0.0;
+            double weight = 0.0;
+            for (int c : px) {
+                double a = ((c >>> 24) & 0xFF) / 255.0;
+                if (a <= 0.05) continue;
+                int r = (c >> 16) & 0xFF;
+                int g = (c >> 8) & 0xFF;
+                int b = c & 0xFF;
+                sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) * a;
+                weight += a;
+            }
+            return weight > 0.01 ? (sum / weight) : 24.0;
+        } catch (Throwable ignored) {
+            return 24.0;
+        }
+    }
+
+    public static boolean tonIsMarketappCodeHex(String codeHex) {
+        if (codeHex == null || codeHex.isEmpty()) {
+            return false;
+        }
+        if (tonIsMarketappCodeHash(codeHex)) {
+            return true;
+        }
+        ensureLoaded();
+        if (loaded) {
+            try {
+                return nativeTonIsMarketappCodeHex(codeHex);
+            } catch (Throwable ignored) {}
         }
         return false;
     }

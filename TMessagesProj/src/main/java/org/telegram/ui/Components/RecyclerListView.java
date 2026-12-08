@@ -3849,8 +3849,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             sectionBackgroundPath.addRoundRect(rect, radii, Path.Direction.CW);
             canvas.drawPath(sectionBackgroundPath, sectionBackgroundPaint);
         }
-        org.xenongram.XenongramTheme.drawGlassCardRimAndCaustic(
-                canvas, rect.left, rect.top, rect.right, rect.bottom, topRadius, bottomRadius, alpha);
+        if (topRadius > 0.5f || bottomRadius > 0.5f) {
+            org.xenongram.XenongramTheme.drawGlassCardRimAndCaustic(
+                    canvas, rect.left, rect.top, rect.right, rect.bottom, topRadius, bottomRadius, alpha);
+        }
     }
     public void drawBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha) {
         drawBackgroundRect(canvas, rect, topRadius, bottomRadius, alpha, resourcesProvider);

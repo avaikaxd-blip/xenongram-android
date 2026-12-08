@@ -1249,6 +1249,8 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_RETRY = 0;
     public final static int OPTION_XG_QUOTE = 9801;
     public final static int OPTION_XG_FAKE_REPLY = 9802;
+    public final static int OPTION_XG_FAKE_EDIT = 9803;
+    public final static int OPTION_XG_FAKE_DELETE = 9804;
     public final static int OPTION_DELETE = 1;
     public final static int OPTION_FORWARD = 2;
     public final static int OPTION_COPY = 3;
@@ -21854,6 +21856,17 @@ public class ChatActivity extends BaseFragment implements
             postponedScrollToLastMessageQueryIndex = 0;
         }
         ArrayList<MessageObject> messArr = (ArrayList<MessageObject>) args[2];
+        if (mode == MODE_DEFAULT && threadMessageId == 0) {
+            org.xenongram.XenongramFakeStore.healLegacySqliteFakes(currentAccount);
+            if (messages.isEmpty()) {
+                java.util.List<MessageObject> xgFakes = org.xenongram.XenongramFakeStore.getActiveMessagesForDialog(currentAccount, dialog_id);
+                if (xgFakes != null && !xgFakes.isEmpty()) {
+                    for (int fi = 0; fi < xgFakes.size(); fi++) {
+                        messArr.add(0, xgFakes.get(fi));
+                    }
+                }
+            }
+        }
         layOutWidgetsForSideMenu(messArr);
 
         boolean universalNotify = false;
@@ -34987,20 +35000,61 @@ public class ChatActivity extends BaseFragment implements
                     qText = selectedObject.caption.toString();
                 }
                 String qAuthor = "Xenongram";
+                long qPeerId = dialog_id;
                 if (selectedObject.isOutOwner()) {
                     TLRPC.User me = getUserConfig().getCurrentUser();
-                    if (me != null) qAuthor = UserObject.getUserName(me);
+                    if (me != null) {
+                        qAuthor = UserObject.getUserName(me);
+                        qPeerId = me.id;
+                    }
+                } else if (selectedObject.messageOwner != null && selectedObject.messageOwner.from_id != null && selectedObject.messageOwner.from_id.user_id != 0) {
+                    qPeerId = selectedObject.messageOwner.from_id.user_id;
+                    TLRPC.User u = getMessagesController().getUser(qPeerId);
+                    if (u != null) qAuthor = UserObject.getUserName(u);
                 } else if (currentUser != null) {
                     qAuthor = UserObject.getUserName(currentUser);
-                } else if (selectedObject.messageOwner != null && selectedObject.messageOwner.from_id != null && selectedObject.messageOwner.from_id.user_id != 0) {
-                    TLRPC.User u = getMessagesController().getUser(selectedObject.messageOwner.from_id.user_id);
-                    if (u != null) qAuthor = UserObject.getUserName(u);
+                    qPeerId = currentUser.id;
+                } else if (currentChat != null) {
+                    qAuthor = currentChat.title;
+                    qPeerId = -currentChat.id;
                 }
-                org.xenongram.XenongramQuoteDialog.show(getParentActivity(), currentAccount, dialog_id, qAuthor, qText, "", "");
+                String repAuthor = "";
+                String repText = "";
+                if (selectedObject.replyMessageObject != null) {
+                    MessageObject rm = selectedObject.replyMessageObject;
+                    if (rm.messageText != null) repText = rm.messageText.toString();
+                    if (rm.isOutOwner()) {
+                        TLRPC.User me = getUserConfig().getCurrentUser();
+                        if (me != null) repAuthor = UserObject.getUserName(me);
+                    } else if (rm.messageOwner != null && rm.messageOwner.from_id != null && rm.messageOwner.from_id.user_id != 0) {
+                        TLRPC.User ru = getMessagesController().getUser(rm.messageOwner.from_id.user_id);
+                        if (ru != null) repAuthor = UserObject.getUserName(ru);
+                    } else if (currentUser != null) {
+                        repAuthor = UserObject.getUserName(currentUser);
+                    }
+                }
+                org.xenongram.XenongramQuoteRenderer.QuoteEntry qe = new org.xenongram.XenongramQuoteRenderer.QuoteEntry();
+                qe.authorName = qAuthor;
+                qe.text = qText;
+                qe.replyAuthor = repAuthor;
+                qe.replyText = repText;
+                qe.avatar = org.xenongram.XenongramQuoteDialog.loadPeerAvatarBitmap(currentAccount, qPeerId);
+                qe.fallbackColor = org.xenongram.XenongramQuoteDialog.resolvePeerAvatarColor(currentAccount, qPeerId);
+                java.util.ArrayList<org.xenongram.XenongramQuoteRenderer.QuoteEntry> qList = new java.util.ArrayList<>(1);
+                qList.add(qe);
+                org.xenongram.XenongramQuoteDialog.showEntries(getParentActivity(), currentAccount, dialog_id, qList, selectedObject);
                 break;
             }
             case OPTION_XG_FAKE_REPLY: {
                 org.xenongram.XenongramFakeDialog.show(getParentActivity(), currentAccount, dialog_id, selectedObject);
+                break;
+            }
+            case OPTION_XG_FAKE_EDIT: {
+                org.xenongram.XenongramFakeDialog.showEdit(getParentActivity(), currentAccount, dialog_id, selectedObject.getId());
+                break;
+            }
+            case OPTION_XG_FAKE_DELETE: {
+                org.xenongram.XenongramFakeStore.deleteSingleFake(currentAccount, dialog_id, selectedObject.getId());
                 break;
             }
             case OPTION_RETRY: {
@@ -44903,14 +44957,14 @@ public class ChatActivity extends BaseFragment implements
             }
             int index = currentColors.indexOfKey(key);
             if (index >= 0) {
-                return currentColors.valueAt(index);
+                return org.xenongram.XenongramTheme.resolveThemedColor(key, currentColors.valueAt(index), true);
             }
 
             int fallbackKey = Theme.getFallbackKey(key);
             if (fallbackKey >= 0) {
                 index = currentColors.indexOfKey(fallbackKey);
                 if (index >= 0) {
-                    return currentColors.valueAt(index);
+                    return org.xenongram.XenongramTheme.resolveThemedColor(key, currentColors.valueAt(index), true);
                 }
             }
             return Theme.getColor(key);
@@ -44929,13 +44983,13 @@ public class ChatActivity extends BaseFragment implements
             if (!ignoreAnimation && animatingColors != null) {
                 int index = animatingColors.indexOfKey(key);
                 if (index >= 0) {
-                    return animatingColors.valueAt(index);
+                    return org.xenongram.XenongramTheme.resolveThemedColor(key, animatingColors.valueAt(index), true);
                 }
             }
             if (currentColors != null) {
                 int index = currentColors.indexOfKey(key);
                 if (index >= 0) {
-                    return currentColors.valueAt(index);
+                    return org.xenongram.XenongramTheme.resolveThemedColor(key, currentColors.valueAt(index), true);
                 }
             }
             return Theme.getColor(key);
@@ -47472,6 +47526,14 @@ public class ChatActivity extends BaseFragment implements
                     items.add("Фейк-ответ");
                     options.add(OPTION_XG_FAKE_REPLY);
                     icons.add(R.drawable.menu_reply);
+                    if (org.xenongram.XenongramFakeStore.isFakeMessage(selectedObject)) {
+                        items.add("Изменить фейк");
+                        options.add(OPTION_XG_FAKE_EDIT);
+                        icons.add(R.drawable.msg_edit);
+                        items.add("Удалить фейк");
+                        options.add(OPTION_XG_FAKE_DELETE);
+                        icons.add(R.drawable.msg_delete);
+                    }
                 }
                 if (!isThreadChat() && chatMode != MODE_SCHEDULED && currentChat != null && primaryMessage != null && (currentChat.has_link || primaryMessage.hasReplies()) && currentChat.megagroup && primaryMessage.canViewThread()) {
                     if (primaryMessage.hasReplies()) {

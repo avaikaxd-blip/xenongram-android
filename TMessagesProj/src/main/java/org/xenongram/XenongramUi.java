@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -14,13 +15,20 @@ import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -40,12 +48,51 @@ import org.telegram.ui.Components.Switch;
 /**
  * Shared Xenongram Liquid Glass UI component kit for Android.
  * Zero emojis, zero raw Android widgets: tactile Hyper-Crystal buttons,
- * glass segmented controls, recessed glass inputs, native animated Telegram Switch rows,
- * custom crystal sliders, 3D glass color orbs, and rounded obsidian BottomSheets.
+ * glass segmented controls, recessed glass inputs with guaranteed IME keyboard focus,
+ * native animated Telegram Switch rows, custom crystal sliders, 3D glass color orbs,
+ * hardware outline clipping (zero square corner bleed), and focusable Obsidian BottomSheets.
  */
 public final class XenongramUi {
 
     private XenongramUi() {}
+
+    /**
+     * Clips any View and all its child ripples/bitmaps strictly to a rounded rectangle
+     * so no square corner remnants can ever bleed outside the glass border.
+     */
+    public static void applyRoundOutline(View view, final float radiusDp) {
+        if (view == null) return;
+        view.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                int w = v.getWidth();
+                int h = v.getHeight();
+                if (w > 0 && h > 0) {
+                    outline.setRoundRect(0, 0, w, h, AndroidUtilities.dpf2(radiusDp));
+                }
+            }
+        });
+        view.setClipToOutline(true);
+    }
+
+    /**
+     * Clips a BottomSheet root strictly to rounded top corners (flat bottom edge).
+     */
+    public static void applyTopRoundOutline(View view, final float radiusDp) {
+        if (view == null) return;
+        view.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                int w = v.getWidth();
+                int h = v.getHeight();
+                if (w > 0 && h > 0) {
+                    int r = AndroidUtilities.dp(radiusDp);
+                    outline.setRoundRect(0, 0, w, h + r, r);
+                }
+            }
+        });
+        view.setClipToOutline(true);
+    }
 
     /**
      * Multi-layer Desktop-parity Hyper-Crystal Glass Drawable used across all Xenongram UI elements.
@@ -116,7 +163,6 @@ public final class XenongramUi {
                     fillPaint.setShader(new LinearGradient(rect.left, rect.top, rect.left, rect.bottom, cTop, cBot, Shader.TileMode.CLAMP));
                     canvas.drawRect(rect, fillPaint);
 
-                    // Top optical radial dome catchlight
                     fillPaint.setShader(new RadialGradient(
                             rect.centerX(), rect.top - rect.height() * 0.12f,
                             Math.max(rect.width() * 0.55f, rect.height() * 1.1f),
@@ -161,8 +207,8 @@ public final class XenongramUi {
                     fillPaint.setColor(Color.argb(Math.round(196 * a), 7, 9, 15));
                     canvas.drawRect(rect, fillPaint);
                 } else if (type == TYPE_SHEET) {
-                    int cTop = XenongramTheme.mixColors(0xF5111521, deep, 0.14f);
-                    int cBot = 0xFA080A11;
+                    int cTop = XenongramTheme.mixColors(0xF8101420, deep, 0.16f);
+                    int cBot = 0xFC07090F;
                     fillPaint.setShader(new LinearGradient(rect.left, rect.top, rect.left, rect.bottom, cTop, cBot, Shader.TileMode.CLAMP));
                     canvas.drawRect(rect, fillPaint);
 
@@ -171,7 +217,6 @@ public final class XenongramUi {
                             Color.argb(Math.round(24 * a), 255, 255, 255), 0x00FFFFFF, Shader.TileMode.CLAMP));
                     canvas.drawRect(rect.left, rect.top, rect.right, rect.top + topGlow, fillPaint);
                 } else {
-                    // TYPE_CARD or TYPE_ACCENT_CARD
                     boolean accentTint = (type == TYPE_ACCENT_CARD);
                     int cTop = accentTint
                             ? XenongramTheme.withAlpha(XenongramTheme.mixColors(0xFF141826, deep, 0.42f), Math.round(XenongramTheme.scaleGlassAlpha(196, 126, 224) * a))
@@ -192,11 +237,10 @@ public final class XenongramUi {
                 canvas.restoreToCount(save);
             }
 
-            // Border pass
             if (type == TYPE_INPUT_FOCUSED) {
                 strokePaint.setShader(null);
                 strokePaint.setStrokeWidth(AndroidUtilities.dpf2(1.35f));
-                strokePaint.setColor(XenongramTheme.withAlpha(acc, Math.round(205 * a)));
+                strokePaint.setColor(XenongramTheme.withAlpha(acc, Math.round(215 * a)));
                 canvas.drawPath(path, strokePaint);
             } else if (type == TYPE_INPUT) {
                 strokePaint.setShader(null);
@@ -250,7 +294,7 @@ public final class XenongramUi {
         public static final int STYLE_GLASS = 1;
         public static final int STYLE_DANGER = 2;
 
-        private final int style;
+        private int style;
         private final TextView labelView;
         private final ImageView iconView;
 
@@ -299,11 +343,18 @@ public final class XenongramUi {
             labelView.setText(text);
         }
 
+        public void setButtonStyle(int newStyle) {
+            this.style = newStyle;
+            refreshTheme();
+        }
+
         public void refreshTheme() {
+            float rad = style == STYLE_PRIMARY ? 15f : 14f;
             int bgType = style == STYLE_PRIMARY
                     ? GlassSurfaceDrawable.TYPE_PRIMARY_BUTTON
                     : (style == STYLE_DANGER ? GlassSurfaceDrawable.TYPE_DANGER_BUTTON : GlassSurfaceDrawable.TYPE_GLASS_BUTTON);
-            setBackground(new GlassSurfaceDrawable(bgType, style == STYLE_PRIMARY ? 15f : 14f, 0));
+            setBackground(new GlassSurfaceDrawable(bgType, rad, 0));
+            applyRoundOutline(this, rad);
             int fg = style == STYLE_PRIMARY
                     ? XenongramTheme.contrastOnAccent()
                     : (style == STYLE_DANGER ? 0xFFFF8596 : 0xFFEAF0FA);
@@ -331,10 +382,11 @@ public final class XenongramUi {
     }
 
     /**
-     * Compact square tactile glass icon pill (34dp) for toolbars like Paint Undo/Clear/Theme.
+     * Compact square tactile glass icon pill (34dp) for toolbars like Paint Undo/Redo/Clear/Theme.
      */
     public static final class GlassIconPill extends FrameLayout {
         private final ImageView icon;
+        private boolean active;
 
         public GlassIconPill(Context context, @DrawableRes int iconRes, String contentDesc) {
             super(context);
@@ -342,6 +394,7 @@ public final class XenongramUi {
             setFocusable(true);
             setContentDescription(contentDesc);
             setBackground(new GlassSurfaceDrawable(GlassSurfaceDrawable.TYPE_ICON_PILL, 11f, 0));
+            applyRoundOutline(this, 11f);
 
             icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
@@ -352,6 +405,14 @@ public final class XenongramUi {
             icon.setColorFilter(new PorterDuffColorFilter(0xFFE6ECF7, PorterDuff.Mode.SRC_IN));
             int size = AndroidUtilities.dp(18);
             addView(icon, new LayoutParams(size, size, Gravity.CENTER));
+        }
+
+        public void setActive(boolean value) {
+            active = value;
+            setBackground(new GlassSurfaceDrawable(
+                    active ? GlassSurfaceDrawable.TYPE_PRIMARY_BUTTON : GlassSurfaceDrawable.TYPE_ICON_PILL, 11f, 0));
+            int fg = active ? XenongramTheme.contrastOnAccent() : 0xFFE6ECF7;
+            icon.setColorFilter(new PorterDuffColorFilter(fg, PorterDuff.Mode.SRC_IN));
         }
 
         @Override
@@ -372,8 +433,7 @@ public final class XenongramUi {
     }
 
     /**
-     * Sleek Liquid Glass Segmented Control (replaces ugly RadioGroup & raw tab boxes).
-     * Supports 1-line labels or 2-line title + subtitle (for Crystal / Balance / Frosted presets).
+     * Sleek Liquid Glass Segmented Control (supports 1-line or 2-line items, and wraps into 2 rows when > 4 items).
      */
     public static final class GlassSegmentedControl extends LinearLayout {
         public interface OnSelectListener {
@@ -387,33 +447,49 @@ public final class XenongramUi {
 
         public GlassSegmentedControl(Context context, String[] labels, @Nullable String[] subs, int initialIndex, OnSelectListener listener) {
             super(context);
-            setOrientation(HORIZONTAL);
+            int count = labels.length;
+            boolean multiRow = count > 4;
+            setOrientation(multiRow ? VERTICAL : HORIZONTAL);
             int p = AndroidUtilities.dp(3);
             setPadding(p, p, p, p);
             setBackground(new GlassSurfaceDrawable(GlassSurfaceDrawable.TYPE_SEGMENT_TRACK, 14f, 0));
+            applyRoundOutline(this, 14f);
 
-            int count = labels.length;
             items = new View[count];
             titles = new TextView[count];
             subtitles = new TextView[count];
             boolean twoLine = (subs != null && subs.length == count);
 
+            LinearLayout currentRow = multiRow ? null : this;
+            int firstRowCount = multiRow ? ((count + 1) / 2) : count;
+
             for (int i = 0; i < count; i++) {
+                if (multiRow && (i == 0 || i == firstRowCount)) {
+                    currentRow = new LinearLayout(context);
+                    currentRow.setOrientation(HORIZONTAL);
+                    LayoutParams rlp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (i > 0) {
+                        rlp.setMargins(0, AndroidUtilities.dp(2), 0, 0);
+                    }
+                    addView(currentRow, rlp);
+                }
+
                 final int idx = i;
                 LinearLayout cell = new LinearLayout(context);
                 cell.setOrientation(VERTICAL);
                 cell.setGravity(Gravity.CENTER);
                 cell.setClickable(true);
-                int h = AndroidUtilities.dp(twoLine ? 44 : 36);
+                int h = AndroidUtilities.dp(twoLine ? 44 : 35);
                 LayoutParams lp = new LayoutParams(0, h, 1f);
                 cell.setLayoutParams(lp);
+                applyRoundOutline(cell, 11f);
 
                 TextView tv = new TextView(context);
                 tv.setText(labels[i]);
                 tv.setSingleLine(true);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 tv.setGravity(Gravity.CENTER);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, count >= 4 ? 12f : 13f);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, count >= 4 ? 12.2f : 13f);
                 cell.addView(tv);
                 titles[i] = tv;
 
@@ -434,7 +510,9 @@ public final class XenongramUi {
                     }
                 });
                 items[i] = cell;
-                addView(cell);
+                if (currentRow != null) {
+                    currentRow.addView(cell);
+                }
             }
             setSelectedIndex(initialIndex);
         }
@@ -454,7 +532,7 @@ public final class XenongramUi {
                 items[i].setBackground(active
                         ? new GlassSurfaceDrawable(GlassSurfaceDrawable.TYPE_SEGMENT_ACTIVE, 11f, 0)
                         : null);
-                titles[i].setTextColor(active ? Color.WHITE : 0xA2DDE4F2);
+                titles[i].setTextColor(active ? Color.WHITE : 0xA8DDE4F2);
                 titles[i].setTypeface(active ? AndroidUtilities.bold() : android.graphics.Typeface.DEFAULT);
                 if (subtitles[i] != null) {
                     subtitles[i].setTextColor(active ? 0xD8FFFFFF : 0x76CBD5E8);
@@ -464,18 +542,24 @@ public final class XenongramUi {
     }
 
     /**
-     * Recessed Liquid Glass EditText with glowing accent focus border.
+     * Recessed Liquid Glass EditText with glowing accent focus border and guaranteed IME soft keyboard launch.
      */
     public static EditText createGlassInput(Context context, String hint, String initial, boolean multiline) {
-        EditText et = new EditText(context);
+        final EditText et = new EditText(context);
         et.setHint(hint);
         if (initial != null) {
             et.setText(initial);
         }
         et.setTextColor(0xFFF4F6FB);
-        et.setHintTextColor(0x62D6DDF0);
+        et.setHintTextColor(0x66D6DDF0);
         et.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
         et.setBackground(new GlassSurfaceDrawable(GlassSurfaceDrawable.TYPE_INPUT, 13f, 0));
+        applyRoundOutline(et, 13f);
+        et.setFocusable(true);
+        et.setFocusableInTouchMode(true);
+        et.setClickable(true);
+        et.setLongClickable(true);
+        et.setCursorVisible(true);
         int hp = AndroidUtilities.dp(13);
         int vp = AndroidUtilities.dp(10);
         et.setPadding(hp, vp, hp, vp);
@@ -487,18 +571,30 @@ public final class XenongramUi {
             et.setSingleLine(true);
             et.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         }
-        et.setOnFocusChangeListener((v, hasFocus) -> et.setBackground(new GlassSurfaceDrawable(
-                hasFocus ? GlassSurfaceDrawable.TYPE_INPUT_FOCUSED : GlassSurfaceDrawable.TYPE_INPUT, 13f, 0)));
+        et.setOnFocusChangeListener((v, hasFocus) -> {
+            et.setBackground(new GlassSurfaceDrawable(
+                    hasFocus ? GlassSurfaceDrawable.TYPE_INPUT_FOCUSED : GlassSurfaceDrawable.TYPE_INPUT, 13f, 0));
+            if (hasFocus) {
+                et.post(() -> AndroidUtilities.showKeyboard(et));
+            }
+        });
+        et.setOnClickListener(v -> {
+            if (!et.hasFocus()) {
+                et.requestFocus();
+            }
+            AndroidUtilities.showKeyboard(et);
+        });
         return et;
     }
 
     /**
-     * Grouped Obsidian Liquid Glass container card.
+     * Grouped Obsidian Liquid Glass container card with strict rounded outline clipping.
      */
     public static LinearLayout createGlassCard(Context context, int paddingDp) {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(new GlassSurfaceDrawable(GlassSurfaceDrawable.TYPE_CARD, 18f, 0));
+        applyRoundOutline(card, 18f);
         int p = AndroidUtilities.dp(paddingDp);
         card.setPadding(p, p, p, p);
         return card;
@@ -517,7 +613,7 @@ public final class XenongramUi {
     public static TextView createSectionLabel(Context context, String text) {
         TextView tv = new TextView(context);
         tv.setText(text);
-        tv.setTextColor(0x96DCE3F5);
+        tv.setTextColor(0x9EDCE3F5);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.2f);
         tv.setTypeface(AndroidUtilities.bold());
         tv.setPadding(AndroidUtilities.dp(4), AndroidUtilities.dp(6), AndroidUtilities.dp(4), AndroidUtilities.dp(5));
@@ -534,9 +630,9 @@ public final class XenongramUi {
 
         private final Switch tgSwitch;
         private boolean checked;
-        private OnToggleListener listener;
+        private final OnToggleListener listener;
 
-        public GlassSwitchRow(Context context, String title, boolean initialChecked, OnToggleListener listener) {
+        public GlassSwitchRow(Context context, String title, boolean initialChecked, @Nullable OnToggleListener listener) {
             super(context);
             this.checked = initialChecked;
             this.listener = listener;
@@ -581,7 +677,7 @@ public final class XenongramUi {
     }
 
     /**
-     * Custom sleek Liquid Glass Slider (replaces ugly Android stock SeekBar).
+     * Custom sleek Liquid Glass Slider.
      */
     public static final class GlassSlider extends View {
         public interface OnChangeListener {
@@ -591,7 +687,7 @@ public final class XenongramUi {
         private final int min;
         private final int max;
         private int value;
-        private OnChangeListener listener;
+        private final OnChangeListener listener;
         private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -637,12 +733,10 @@ public final class XenongramUi {
             float fraction = (value - min) / (float) (max - min);
             float thumbX = pad + w * fraction;
 
-            // Track background
             trackPaint.setColor(0x22FFFFFF);
             trackRect.set(pad, cy - h * 0.5f, pad + w, cy + h * 0.5f);
             canvas.drawRoundRect(trackRect, h * 0.5f, h * 0.5f, trackPaint);
 
-            // Active accent crystal fill
             int acc = XenongramTheme.accentColor();
             int bright = XenongramTheme.brightAccent();
             fillPaint.setShader(new LinearGradient(pad, cy, Math.max(pad + 1f, thumbX), cy, acc, bright, Shader.TileMode.CLAMP));
@@ -650,12 +744,10 @@ public final class XenongramUi {
             canvas.drawRoundRect(trackRect, h * 0.5f, h * 0.5f, fillPaint);
             fillPaint.setShader(null);
 
-            // Soft thumb halo
             float r = AndroidUtilities.dpf2(9.5f);
             thumbPaint.setColor(XenongramTheme.withAlpha(acc, 52));
             canvas.drawCircle(thumbX, cy, r + AndroidUtilities.dpf2(4f), thumbPaint);
 
-            // Glossy crystal thumb
             thumbPaint.setShader(new RadialGradient(
                     thumbX - r * 0.25f, cy - r * 0.30f, r * 1.4f,
                     0xFFFFFFFF, 0xFFD9E3F5, Shader.TileMode.CLAMP));
@@ -735,13 +827,11 @@ public final class XenongramUi {
             paint.setColor(color);
             canvas.drawCircle(cx, cy, orbR, paint);
 
-            // Top specular crystal reflection dome
             paint.setShader(new RadialGradient(
                     cx - orbR * 0.32f, cy - orbR * 0.34f, orbR * 1.15f,
                     0x7AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, orbR, paint);
 
-            // Inner subtle depth shade
             paint.setShader(new LinearGradient(
                     cx, cy, cx, cy + orbR,
                     0x00000000, 0x48000000, Shader.TileMode.CLAMP));
@@ -751,20 +841,67 @@ public final class XenongramUi {
     }
 
     /**
-     * Wraps a vertical sheet layout in a styled Obsidian Liquid Glass BottomSheet
-     * with centered drag handle pill, rounded 26dp specular top edge, and clean header.
+     * Custom focusable Obsidian Liquid Glass BottomSheet subclass:
+     * - needFocus = true (clears FLAG_ALT_FOCUSABLE_IM so soft keyboard ALWAYS opens on EditText tap!)
+     * - SOFT_INPUT_ADJUST_RESIZE + dynamic IME inset padding so inputs scroll cleanly above the keyboard
+     * - Zero stock shadowDrawable / zero outer backgroundPadding (eliminates square corner artifacts behind rounded sheet).
+     */
+    private static final class GlassBottomSheet extends BottomSheet {
+        GlassBottomSheet(Context context, View sheetRoot, boolean scrollable) {
+            super(context, true);
+            this.shadowDrawable = new ColorDrawable(Color.TRANSPARENT);
+            this.backgroundPaddingLeft = 0;
+            this.backgroundPaddingTop = 0;
+            this.useBackgroundTopPadding = false;
+            this.applyTopPadding = false;
+            this.applyBottomPadding = false;
+            this.focusable = true;
+            this.focusableSoftInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+            setCustomView(sheetRoot);
+            setAllowNestedScroll(scrollable);
+        }
+
+        @Override
+        protected void onCreate(Bundle savedInstanceState) {
+            super.onCreate(savedInstanceState);
+            if (containerView != null) {
+                containerView.setBackground(null);
+                containerView.setPadding(0, 0, 0, 0);
+            }
+            ensureKeyboardResizeMode();
+        }
+
+        @Override
+        public void show() {
+            super.show();
+            ensureKeyboardResizeMode();
+        }
+
+        private void ensureKeyboardResizeMode() {
+            Window w = getWindow();
+            if (w != null) {
+                w.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
+                        | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            }
+        }
+    }
+
+    /**
+     * Wraps a vertical sheet layout in a focusable Obsidian Liquid Glass BottomSheet
+     * with centered drag handle pill, clipped 24dp specular top edge, and automatic IME inset padding.
      */
     public static BottomSheet showGlassSheet(
             Context context,
-            String title,
+            @Nullable String title,
             @Nullable String rightMeta,
             View body,
             boolean scrollable) {
-        LinearLayout sheetRoot = new LinearLayout(context);
+        final LinearLayout sheetRoot = new LinearLayout(context);
         sheetRoot.setOrientation(LinearLayout.VERTICAL);
         sheetRoot.setBackground(new GlassSurfaceDrawable(GlassSurfaceDrawable.TYPE_SHEET, 24f, 0));
+        applyTopRoundOutline(sheetRoot, 24f);
 
-        // Centered drag handle pill
         View handle = new View(context);
         handle.setBackground(new GlassSurfaceDrawable(GlassSurfaceDrawable.TYPE_GLASS_BUTTON, 4f, 0x44FFFFFF));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(AndroidUtilities.dp(38), AndroidUtilities.dp(4));
@@ -772,7 +909,6 @@ public final class XenongramUi {
         hlp.setMargins(0, AndroidUtilities.dp(10), 0, AndroidUtilities.dp(6));
         sheetRoot.addView(handle, hlp);
 
-        // Clean title row (no emojis, no fluff)
         if (!TextUtils.isEmpty(title)) {
             LinearLayout header = new LinearLayout(context);
             header.setOrientation(LinearLayout.HORIZONTAL);
@@ -797,22 +933,34 @@ public final class XenongramUi {
         }
 
         if (scrollable) {
-            ScrollView sv = new ScrollView(context);
+            final ScrollView sv = new ScrollView(context);
             sv.setVerticalScrollBarEnabled(false);
+            sv.setClipToPadding(false);
+            sv.setKeyboardNavigationCluster(false);
             sv.addView(body, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             sheetRoot.addView(sv, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            sheetRoot.setOnApplyWindowInsetsListener((v, insets) -> {
+                int imeBottom = 0;
+                int navBottom = 0;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                    navBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
+                } else {
+                    imeBottom = insets.getSystemWindowInsetBottom();
+                }
+                int extra = Math.max(imeBottom, navBottom);
+                sv.setPadding(0, 0, 0, extra);
+                return insets;
+            });
         } else {
             sheetRoot.addView(body, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        BottomSheet.Builder builder = new BottomSheet.Builder(context);
-        builder.setCustomView(sheetRoot);
-        BottomSheet sheet = builder.create();
-        sheet.setBackgroundColor(Color.TRANSPARENT);
-        sheet.setAllowNestedScroll(scrollable);
+        GlassBottomSheet sheet = new GlassBottomSheet(context, sheetRoot, scrollable);
         sheet.show();
         return sheet;
     }

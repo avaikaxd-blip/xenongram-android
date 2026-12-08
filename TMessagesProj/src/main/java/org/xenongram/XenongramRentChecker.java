@@ -306,6 +306,7 @@ public final class XenongramRentChecker {
             }
             JSONObject accJson = new JSONObject(accBody);
             String codeHash = accJson.optString("code_hash", "");
+            String rawCode = accJson.optString("code", "");
             String dataHex = accJson.optString("data", "");
             String accName = "";
             if (ownerObj != null) {
@@ -323,7 +324,8 @@ public final class XenongramRentChecker {
                 }
             }
 
-            boolean isMarketapp = XenongramNative.tonIsMarketappCodeHex(codeHash)
+            boolean isMarketapp = XenongramNative.tonIsMarketappCodeHash(codeHash)
+                    || (!TextUtils.isEmpty(rawCode) && XenongramNative.tonIsMarketappCodeHex(rawCode))
                     || looksLikeRentIface
                     || accName.toLowerCase(Locale.US).contains("rent");
 

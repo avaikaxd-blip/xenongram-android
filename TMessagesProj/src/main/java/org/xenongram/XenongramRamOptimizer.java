@@ -11,15 +11,20 @@ import org.telegram.messenger.ImageLoader;
 
 /**
  * Xenongram Android RAM & Animation Optimizer backed by native Rust xenongram_core.
- * Reclaims decoded bitmap/image caches on chat switch, backgrounding, or memory pressure.
+ * Never clears live ImageLoader bitmaps while a chat is open or opening;
+ * reclaims scratch buffers on chat switch and trims image cache only when backgrounded.
  */
 public final class XenongramRamOptimizer {
 
     private static volatile boolean initialized = false;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final long CHAT_SWITCH_TRIM_DELAY_MS = 6000L;
+    private static final long CHAT_SWITCH_SCRATCH_DELAY_MS = 4000L;
 
-    private static final Runnable CHAT_SWITCH_TRIM = () -> trimNow(false);
+    private static final Runnable CHAT_SWITCH_SCRATCH_TRIM = () -> {
+        try {
+            XenongramNative.releaseScratch();
+        } catch (Throwable ignored) {}
+    };
 
     private XenongramRamOptimizer() {}
 
@@ -41,7 +46,7 @@ public final class XenongramRamOptimizer {
                     }
                     if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
                         XenongramNative.animSetInactive(true);
-                        trimNow(level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW);
+                        trimNow(level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);
                     }
                 }
 
@@ -66,30 +71,21 @@ public final class XenongramRamOptimizer {
         if (!XenongramConfig.isRamOptimizerEnabled()) {
             return;
         }
-        MAIN.removeCallbacks(CHAT_SWITCH_TRIM);
-        MAIN.postDelayed(CHAT_SWITCH_TRIM, CHAT_SWITCH_TRIM_DELAY_MS);
+        MAIN.removeCallbacks(CHAT_SWITCH_SCRATCH_TRIM);
+        MAIN.postDelayed(CHAT_SWITCH_SCRATCH_TRIM, CHAT_SWITCH_SCRATCH_DELAY_MS);
     }
 
-    public static long trimNow(boolean aggressive) {
+    public static long trimNow(boolean clearImageCache) {
         long beforeKb = XenongramNative.processRssKb();
         try {
-            ImageLoader.getInstance().clearMemory();
+            XenongramNative.releaseScratch();
         } catch (Throwable ignored) {}
-        XenongramNative.releaseScratch();
-        if (aggressive) {
+        if (clearImageCache) {
             try {
-                System.gc();
+                ImageLoader.getInstance().clearMemory();
             } catch (Throwable ignored) {}
         }
         long afterKb = XenongramNative.processRssKb();
         return Math.max(0L, beforeKb - afterKb);
-    }
-
-    public static String formatMemorySummary() {
-        long rssMb = Math.max(1L, XenongramNative.processRssKb() / 1024L);
-        long anonMb = Math.max(1L, XenongramNative.processAnonKb() / 1024L);
-        Runtime rt = Runtime.getRuntime();
-        long javaMb = Math.max(1L, (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L));
-        return "RSS: " + rssMb + " MB · Heap: " + anonMb + " MB · JVM: " + javaMb + " MB";
     }
 }

@@ -18,12 +18,16 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 
 /**
- * Xenongram Local Profile Studio Store for Android.
- * Persists per-user local overrides (name, bio, SCAM/FAKE exact official bio warning,
- * Frozen/Deleted state, verified/bot-verify org, Premium, +888 phone, NFT usernames,
- * custom avatar PNG, and custom NFT gifts) across app restarts.
+ * Xenongram Local Profile Studio Store for Android — Desktop v7 Parity.
+ *
+ * - Captures OriginalUserSnapshot before applying any in-memory TLRPC.User mutation
+ *   so resetting or toggling flags immediately restores exact original server values!
+ * - Applies collectible NFT @usernames directly onto user.usernames ("Также: @...")
+ * - Supports Official Telegram / Organization verification, configurable Freeze Appeal Days (1..90),
+ *   full Deleted Account hiding, random +888 number generator, custom Paint avatars, and local NFT gifts.
  */
 public final class XenongramProfileStore {
 
@@ -32,6 +36,15 @@ public final class XenongramProfileStore {
         public int number = 1;
         public String slug = "";
         public int accentColor = 0xFFFF244C;
+    }
+
+    private static final class OriginalUserSnapshot {
+        String phone;
+        boolean scam;
+        boolean fake;
+        boolean verified;
+        boolean premium;
+        ArrayList<TLRPC.TL_username> usernames = new ArrayList<>();
     }
 
     public static final class ProfileOverride {
@@ -44,7 +57,7 @@ public final class XenongramProfileStore {
         public Boolean scam;
         public Boolean fake;
         public Boolean frozen;
-        public int freezeAppealDays = 14;
+        public int freezeAppealDays = 30;
         public Boolean deleted;
         public Boolean verified;
         public Boolean premium;
@@ -72,7 +85,9 @@ public final class XenongramProfileStore {
 
     private static volatile boolean loaded = false;
     private static final Map<Long, ProfileOverride> OVERRIDES = new HashMap<>();
+    private static final Map<Long, OriginalUserSnapshot> SNAPSHOTS = new HashMap<>();
     private static final Map<Long, Bitmap> AVATAR_CACHE = new HashMap<>();
+    private static final Random RNG = new Random();
 
     private XenongramProfileStore() {}
 
@@ -81,7 +96,12 @@ public final class XenongramProfileStore {
         return "ru".equals(lang) || "uk".equals(lang) || "be".equals(lang) || "kk".equals(lang);
     }
 
-    /** Exact official Telegram SCAM warning text (1:1 match with Xenongram Desktop). */
+    public static String generateRandom888Phone() {
+        int a = RNG.nextInt(1000);
+        int b = RNG.nextInt(10000);
+        return String.format(Locale.US, "+888 0%03d %04d", a, b);
+    }
+
     public static String formatScamWarningText(boolean isChannel) {
         if (isCyrillicLocale()) {
             return isChannel
@@ -93,7 +113,6 @@ public final class XenongramProfileStore {
                 : "Warning: Many users reported this account as a scam or a fake account. Please be careful, especially if it asks you for money.";
     }
 
-    /** Exact official Telegram FAKE warning text (1:1 match with Xenongram Desktop). */
     public static String formatFakeWarningText(boolean isChannel) {
         if (isCyrillicLocale()) {
             return isChannel
@@ -106,6 +125,11 @@ public final class XenongramProfileStore {
     }
 
     public static String formatOrganizationVerifyText(String org) {
+        if ("__telegram_official__".equals(org)) {
+            return isCyrillicLocale()
+                    ? "Этот аккаунт подтверждён как официальный представителями Telegram."
+                    : "This account was verified as official by Telegram representatives.";
+        }
         String clean = TextUtils.isEmpty(org) ? "Hold" : org.trim();
         return isCyrillicLocale()
                 ? ("Этот пользователь верифицирован организацией «" + clean + "».")
@@ -148,7 +172,7 @@ public final class XenongramProfileStore {
                 if (o.has("scam")) ov.scam = o.optBoolean("scam");
                 if (o.has("fake")) ov.fake = o.optBoolean("fake");
                 if (o.has("frozen")) ov.frozen = o.optBoolean("frozen");
-                ov.freezeAppealDays = o.optInt("freezeAppealDays", 14);
+                ov.freezeAppealDays = o.optInt("freezeAppealDays", 30);
                 if (o.has("deleted")) ov.deleted = o.optBoolean("deleted");
                 if (o.has("verified")) ov.verified = o.optBoolean("verified");
                 if (o.has("premium")) ov.premium = o.optBoolean("premium");
@@ -242,16 +266,46 @@ public final class XenongramProfileStore {
         save();
     }
 
-    public static synchronized void reset(long userId) {
+    public static synchronized void reset(long userId, TLRPC.User user) {
         ensureLoaded();
         ProfileOverride old = OVERRIDES.remove(userId);
         AVATAR_CACHE.remove(userId);
         if (old != null && !TextUtils.isEmpty(old.customAvatarPath)) {
-            try {
-                new File(old.customAvatarPath).delete();
-            } catch (Throwable ignored) {}
+            try { new File(old.customAvatarPath).delete(); } catch (Throwable ignored) {}
         }
+        restoreSnapshotToUser(userId, user);
         save();
+    }
+
+    public static synchronized void reset(long userId) {
+        reset(userId, null);
+    }
+
+    private static synchronized void ensureSnapshotCaptured(TLRPC.User user) {
+        if (user == null || SNAPSHOTS.containsKey(user.id)) return;
+        OriginalUserSnapshot snap = new OriginalUserSnapshot();
+        snap.phone = user.phone;
+        snap.scam = user.scam;
+        snap.fake = user.fake;
+        snap.verified = user.verified;
+        snap.premium = user.premium;
+        if (user.usernames != null) {
+            snap.usernames.addAll(user.usernames);
+        }
+        SNAPSHOTS.put(user.id, snap);
+    }
+
+    private static synchronized void restoreSnapshotToUser(long userId, TLRPC.User user) {
+        if (user == null) return;
+        OriginalUserSnapshot snap = SNAPSHOTS.get(userId);
+        if (snap == null) return;
+        user.phone = snap.phone;
+        user.scam = snap.scam;
+        user.fake = snap.fake;
+        user.verified = snap.verified;
+        user.premium = snap.premium;
+        user.usernames.clear();
+        user.usernames.addAll(snap.usernames);
     }
 
     public static synchronized String saveCustomAvatar(long userId, Bitmap bmp) {
@@ -268,6 +322,20 @@ public final class XenongramProfileStore {
             return ov.customAvatarPath;
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    public static synchronized void clearCustomAvatar(long userId) {
+        ensureLoaded();
+        AVATAR_CACHE.remove(userId);
+        ProfileOverride ov = OVERRIDES.get(userId);
+        if (ov != null && !TextUtils.isEmpty(ov.customAvatarPath)) {
+            try { new File(ov.customAvatarPath).delete(); } catch (Throwable ignored) {}
+            ov.customAvatarPath = null;
+            if (!ov.hasAnyOverride()) {
+                OVERRIDES.remove(userId);
+            }
+            save();
         }
     }
 
@@ -320,29 +388,14 @@ public final class XenongramProfileStore {
         return fallback;
     }
 
-    public static String resolveFirstName(TLRPC.User user, String fallback) {
-        if (user == null) return fallback;
-        ProfileOverride ov = get(user.id);
-        if (ov == null) return fallback;
-        if (Boolean.TRUE.equals(ov.deleted)) {
-            return isCyrillicLocale() ? "Удалённый аккаунт" : "Deleted Account";
-        }
-        if (ov.firstName != null && !ov.firstName.trim().isEmpty()) {
-            return ov.firstName.trim();
-        }
-        return fallback;
-    }
-
-    /**
-     * Composes the effective profile Bio, automatically appending the exact official
-     * SCAM/FAKE warning text, organization verification text, and frozen countdown banner
-     * (1:1 match with Xenongram Desktop v7.1).
-     */
     public static String resolveEffectiveBio(long userId, String serverAbout, boolean isChannel) {
         ProfileOverride ov = get(userId);
         String base = (ov != null && ov.about != null) ? ov.about : (serverAbout != null ? serverAbout : "");
         if (ov == null) {
             return base;
+        }
+        if (Boolean.TRUE.equals(ov.deleted)) {
+            return "";
         }
         StringBuilder sb = new StringBuilder();
         if (Boolean.TRUE.equals(ov.scam)) {
@@ -356,9 +409,10 @@ public final class XenongramProfileStore {
         }
         if (Boolean.TRUE.equals(ov.frozen)) {
             if (sb.length() > 0) sb.append("\n\n");
+            int days = Math.max(1, Math.min(90, ov.freezeAppealDays));
             sb.append(isCyrillicLocale()
-                    ? ("Аккаунт заморожен. Апелляция доступна ещё " + ov.freezeAppealDays + " дн.")
-                    : ("Account is frozen. Appeal available for " + ov.freezeAppealDays + " more days."));
+                    ? ("Аккаунт заморожен. Апелляция доступна ещё " + days + " дн.")
+                    : ("Account is frozen. Appeal available for " + days + " more days."));
         }
         if (!ov.customGifts.isEmpty()) {
             if (sb.length() > 0) sb.append("\n\n");
@@ -376,19 +430,73 @@ public final class XenongramProfileStore {
         return sb.toString();
     }
 
-    /** Applies local flags (scam, fake, verified, premium, +888 phone) directly onto a TLRPC.User instance. */
+    /**
+     * Applies local flags, +888 phone, collectible NFT @usernames, and deleted hiding
+     * directly onto a TLRPC.User instance (restoring baseline snapshot first so cleared fields revert cleanly!).
+     */
     public static void applyToUser(TLRPC.User user) {
         if (user == null) return;
         ProfileOverride ov = get(user.id);
-        if (ov == null) return;
+        if (ov == null) {
+            restoreSnapshotToUser(user.id, user);
+            return;
+        }
+        ensureSnapshotCaptured(user);
+        restoreSnapshotToUser(user.id, user);
+
+        if (Boolean.TRUE.equals(ov.deleted)) {
+            user.phone = null;
+            user.scam = false;
+            user.fake = false;
+            user.verified = false;
+            user.premium = false;
+            user.usernames.clear();
+            return;
+        }
+
         if (ov.scam != null) user.scam = ov.scam;
         if (ov.fake != null) user.fake = ov.fake;
-        if (ov.verified != null) user.verified = ov.verified;
+        if (ov.verified != null || "__telegram_official__".equals(ov.botVerifyOrg)) {
+            user.verified = Boolean.TRUE.equals(ov.verified) || "__telegram_official__".equals(ov.botVerifyOrg);
+        }
         if (ov.premium != null) user.premium = ov.premium;
+
         if (!TextUtils.isEmpty(ov.anonymousPhone)) {
             String digits = ov.anonymousPhone.replaceAll("[^0-9]", "");
             if (!digits.isEmpty()) {
                 user.phone = digits;
+            }
+        }
+
+        if (!TextUtils.isEmpty(ov.nftUsernames)) {
+            String[] tokens = ov.nftUsernames.split("[,\\s]+");
+            List<String> handles = new ArrayList<>();
+            for (String t : tokens) {
+                String h = t.replace("@", "").trim();
+                if (!h.isEmpty() && !handles.contains(h)) {
+                    handles.add(h);
+                }
+            }
+            if (!handles.isEmpty()) {
+                // Keep primary editable username if user had one, then append collectible handles
+                ArrayList<TLRPC.TL_username> updated = new ArrayList<>();
+                if (!TextUtils.isEmpty(user.username)) {
+                    TLRPC.TL_username primary = new TLRPC.TL_username();
+                    primary.username = user.username;
+                    primary.active = true;
+                    primary.editable = true;
+                    updated.add(primary);
+                }
+                for (String h : handles) {
+                    if (h.equalsIgnoreCase(user.username)) continue;
+                    TLRPC.TL_username col = new TLRPC.TL_username();
+                    col.username = h;
+                    col.active = true;
+                    col.editable = false;
+                    updated.add(col);
+                }
+                user.usernames.clear();
+                user.usernames.addAll(updated);
             }
         }
     }
