@@ -742,7 +742,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     }
 
     private boolean isLiquidGlassEffectEnabled() {
-        return liquidGlassEffectAllowed && getGlassSettings().isLiquidGlassEnabled && Build.VERSION.SDK_INT >= 33;
+        return liquidGlassEffectAllowed && (getGlassSettings().isLiquidGlassEnabled || org.xenongram.XenongramConfig.isLiquidGlassEnabled()) && Build.VERSION.SDK_INT >= 33;
     }
 
     private GlassSource pickSource() {
@@ -829,6 +829,8 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         }
         impl.draw(canvas, drawn);
         drawRim(canvas, getAlpha() / 255f);
+        org.xenongram.XenongramTheme.drawHyperCrystalGlassOverlay(
+                canvas, boundProps.path, boundProps.boundsWithPadding, boundProps.radii, getAlpha() / 255f);
     }
 
     private static GlassSource softwareSource(GlassSource source) {

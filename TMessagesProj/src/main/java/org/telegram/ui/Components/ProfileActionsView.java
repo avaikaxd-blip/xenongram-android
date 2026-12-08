@@ -305,6 +305,13 @@ public class ProfileActionsView extends View {
             );
             if (glassFactory != null) {
                 drawGlass(canvas, AndroidUtilities.rectTmp, r, action.getAlpha() * alphaFraction1);
+                if (org.xenongram.XenongramConfig.isLiquidGlassEnabled() && Theme.isCurrentThemeDark()) {
+                    org.xenongram.XenongramTheme.drawProfileGlassPill(canvas, AndroidUtilities.rectTmp, r, action.getAlpha() * alphaFraction1);
+                }
+                continue;
+            }
+            if (org.xenongram.XenongramConfig.isLiquidGlassEnabled() && Theme.isCurrentThemeDark()) {
+                org.xenongram.XenongramTheme.drawProfileGlassPill(canvas, AndroidUtilities.rectTmp, r, action.getAlpha() * alphaFraction1);
                 continue;
             }
             int wasAlpha = paint.getAlpha();

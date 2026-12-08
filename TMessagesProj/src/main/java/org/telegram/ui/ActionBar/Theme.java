@@ -8764,10 +8764,12 @@ public class Theme {
         if (!ignoreAnimation && animatingColors != null) {
             int index = animatingColors.indexOfKey(key);
             if (index >= 0) {
-                return animatingColors.valueAt(index);
+                int animColor = animatingColors.valueAt(index);
+                return currentTheme != null ? org.xenongram.XenongramTheme.resolveThemedColor(key, animColor, currentTheme.isDark()) : animColor;
             }
         }
-        return getColorFromTable(currentColors, key, isDefault);
+        int resolved = getColorFromTable(currentColors, key, isDefault);
+        return currentTheme != null ? org.xenongram.XenongramTheme.resolveThemedColor(key, resolved, currentTheme.isDark()) : resolved;
     }
 
     /**

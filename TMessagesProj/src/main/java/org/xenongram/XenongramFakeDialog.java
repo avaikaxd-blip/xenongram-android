@@ -1,25 +1,20 @@
 package org.xenongram;
 
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.BottomSheet;
 
 import java.util.ArrayList;
@@ -27,9 +22,9 @@ import java.util.Calendar;
 import java.util.List;
 
 /**
- * Xenongram Fake SMS & Batch Template BottomSheet for Android.
- * Allows inserting single local fake messages OR full multi-message scripted
- * conversations (with reusable saved templates) into any open chat.
+ * Xenongram Fake Message & Batch Conversation Liquid Glass BottomSheet.
+ * Tactile glass buttons, glass segmented controls, recessed glass inputs,
+ * native animated Telegram switches, zero emojis.
  */
 public final class XenongramFakeDialog {
 
@@ -38,113 +33,83 @@ public final class XenongramFakeDialog {
     public static void show(Context context, int currentAccount, long dialogId, MessageObject replyToMessage) {
         if (context == null || dialogId == 0) return;
 
-        BottomSheet.Builder builder = new BottomSheet.Builder(context);
-        ScrollView scroll = new ScrollView(context);
-        scroll.setBackgroundColor(0xFF0A0A11);
+        int fakeCount = XenongramFakeStore.getFakeCountForDialog(dialogId);
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = AndroidUtilities.dp(16);
-        root.setPadding(pad, AndroidUtilities.dp(14), pad, AndroidUtilities.dp(20));
-        scroll.addView(root, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // Header
-        TextView title = new TextView(context);
-        title.setText("Xenongram · Фейк СМС и Шаблоны");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
-
-        TextView subtitle = new TextView(context);
-        int fakeCount = XenongramFakeStore.getFakeCountForDialog(dialogId);
-        subtitle.setText("Локальная вставка сообщений прямо в чат · Фейков в чате: " + fakeCount);
-        subtitle.setTextColor(0xAAFFFFFF);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
-        subtitle.setPadding(0, AndroidUtilities.dp(3), 0, AndroidUtilities.dp(12));
-        root.addView(subtitle);
-
-        // Mode switcher tabs
-        LinearLayout tabBar = new LinearLayout(context);
-        tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        TextView tabSingle = makeTabButton(context, "Одно сообщение", true);
-        TextView tabBatch = makeTabButton(context, "Переписка / Шаблоны", false);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, AndroidUtilities.dp(38), 1f);
-        tlp.setMargins(0, 0, AndroidUtilities.dp(6), 0);
-        tabBar.addView(tabSingle, tlp);
-        LinearLayout.LayoutParams tlp2 = new LinearLayout.LayoutParams(0, AndroidUtilities.dp(38), 1f);
-        tlp2.setMargins(AndroidUtilities.dp(6), 0, 0, 0);
-        tabBar.addView(tabBatch, tlp2);
-        root.addView(tabBar);
+        root.setPadding(pad, AndroidUtilities.dp(2), pad, AndroidUtilities.dp(20));
 
         LinearLayout singleBox = new LinearLayout(context);
         singleBox.setOrientation(LinearLayout.VERTICAL);
         singleBox.setPadding(0, AndroidUtilities.dp(12), 0, 0);
-        root.addView(singleBox);
 
         LinearLayout batchBox = new LinearLayout(context);
         batchBox.setOrientation(LinearLayout.VERTICAL);
         batchBox.setPadding(0, AndroidUtilities.dp(12), 0, 0);
         batchBox.setVisibility(View.GONE);
-        root.addView(batchBox);
 
-        tabSingle.setOnClickListener(v -> {
-            singleBox.setVisibility(View.VISIBLE);
-            batchBox.setVisibility(View.GONE);
-            styleTab(tabSingle, true);
-            styleTab(tabBatch, false);
-        });
-        tabBatch.setOnClickListener(v -> {
-            singleBox.setVisibility(View.GONE);
-            batchBox.setVisibility(View.VISIBLE);
-            styleTab(tabSingle, false);
-            styleTab(tabBatch, true);
-        });
+        // Mode switcher (Сообщение | Переписка)
+        XenongramUi.GlassSegmentedControl modeSeg = new XenongramUi.GlassSegmentedControl(
+                context,
+                new String[] { "Сообщение", "Переписка" },
+                null,
+                0,
+                idx -> {
+                    singleBox.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+                    batchBox.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+                });
+        root.addView(modeSeg, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(singleBox);
+        root.addView(batchBox);
 
         final BottomSheet[] sheetHolder = new BottomSheet[1];
 
-        // --- TAB 1: SINGLE FAKE MESSAGE ---
-        singleBox.addView(makeLabel(context, "От кого:"));
-        RadioGroup senderGroup = new RadioGroup(context);
-        senderGroup.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton rbPartner = makeRadio(context, "Собеседник");
-        RadioButton rbMe = makeRadio(context, "От меня");
-        RadioButton rbCustom = makeRadio(context, "Своё имя");
-        senderGroup.addView(rbPartner);
-        senderGroup.addView(rbMe);
-        senderGroup.addView(rbCustom);
-        rbPartner.setChecked(true);
-        singleBox.addView(senderGroup);
-
-        EditText customNameEt = makeInput(context, "Имя автора (например: Pavel Durov)", false);
+        // --- TAB 1: SINGLE MESSAGE ---
+        singleBox.addView(XenongramUi.createSectionLabel(context, "Отправитель"));
+        final int[] senderIdx = new int[] { 0 };
+        EditText customNameEt = XenongramUi.createGlassInput(context, "Имя автора", "", false);
         customNameEt.setVisibility(View.GONE);
-        singleBox.addView(customNameEt, makeInputLp());
-        senderGroup.setOnCheckedChangeListener((g, id) ->
-                customNameEt.setVisibility(id == rbCustom.getId() ? View.VISIBLE : View.GONE));
 
-        singleBox.addView(makeLabel(context, "Текст сообщения:"));
-        EditText textEt = makeInput(context, "Введите текст фейк-сообщения...", true);
-        singleBox.addView(textEt, makeInputLp());
+        XenongramUi.GlassSegmentedControl senderSeg = new XenongramUi.GlassSegmentedControl(
+                context,
+                new String[] { "Собеседник", "От меня", "Своё имя" },
+                null,
+                0,
+                idx -> {
+                    senderIdx[0] = idx;
+                    customNameEt.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+                });
+        singleBox.addView(senderSeg, makeTopMarginLp(2));
+        singleBox.addView(customNameEt, makeTopMarginLp(10));
 
-        singleBox.addView(makeLabel(context, "Время (ЧЧ:ММ — пусто = сейчас, или сдвиг в минутах, напр. -15):"));
-        EditText timeEt = makeInput(context, "Например: 14:35 или -10", false);
-        singleBox.addView(timeEt, makeInputLp());
+        EditText textEt = XenongramUi.createGlassInput(context, "Текст сообщения", "", true);
+        singleBox.addView(textEt, makeTopMarginLp(10));
 
-        CheckBox cbRead = makeCheckbox(context, "Пометить прочитанным (2 галочки)", true);
-        CheckBox cbEdited = makeCheckbox(context, "Пометка «изменено» (изм.)", false);
-        singleBox.addView(cbRead);
-        singleBox.addView(cbEdited);
+        EditText timeEt = XenongramUi.createGlassInput(context, "Время (14:35 или -10 мин)", "", false);
+        singleBox.addView(timeEt, makeTopMarginLp(8));
 
-        final CheckBox cbReply;
+        // Grouped glass card with native Telegram animated Switches
+        LinearLayout switchesCard = XenongramUi.createGlassCard(context, 0);
+        XenongramUi.GlassSwitchRow swRead = new XenongramUi.GlassSwitchRow(context, "Прочитано", true, null);
+        XenongramUi.GlassSwitchRow swEdited = new XenongramUi.GlassSwitchRow(context, "Пометка «изменено»", false, null);
+        switchesCard.addView(swRead);
+        switchesCard.addView(XenongramUi.createHairlineDivider(context));
+        switchesCard.addView(swEdited);
+
+        final XenongramUi.GlassSwitchRow swReply;
         if (replyToMessage != null) {
-            cbReply = makeCheckbox(context, "Ответить на сообщение #" + replyToMessage.getId(), true);
-            singleBox.addView(cbReply);
+            switchesCard.addView(XenongramUi.createHairlineDivider(context));
+            swReply = new XenongramUi.GlassSwitchRow(context, "Ответ на сообщение #" + replyToMessage.getId(), true, null);
+            switchesCard.addView(swReply);
         } else {
-            cbReply = null;
+            swReply = null;
         }
+        singleBox.addView(switchesCard, makeTopMarginLp(12));
 
-        TextView sendSingleBtn = makeActionButton(context, "Вставить фейк-сообщение в чат", true);
+        XenongramUi.GlassButton sendSingleBtn = new XenongramUi.GlassButton(
+                context, "Вставить в чат", XenongramUi.GlassButton.STYLE_PRIMARY, R.drawable.msg_send);
         sendSingleBtn.setOnClickListener(v -> {
             String msgText = textEt.getText().toString().trim();
             if (TextUtils.isEmpty(msgText)) {
@@ -152,31 +117,30 @@ public final class XenongramFakeDialog {
                 return;
             }
             XenongramFakeStore.FakeMessageSpec spec = new XenongramFakeStore.FakeMessageSpec();
-            if (rbMe.isChecked()) spec.senderKind = XenongramFakeStore.SENDER_ME;
-            else if (rbCustom.isChecked()) spec.senderKind = XenongramFakeStore.SENDER_CUSTOM_NAME;
+            if (senderIdx[0] == 1) spec.senderKind = XenongramFakeStore.SENDER_ME;
+            else if (senderIdx[0] == 2) spec.senderKind = XenongramFakeStore.SENDER_CUSTOM_NAME;
             else spec.senderKind = XenongramFakeStore.SENDER_PARTNER;
             spec.customAuthorName = customNameEt.getText().toString().trim();
             spec.text = msgText;
-            spec.markRead = cbRead.isChecked();
-            spec.edited = cbEdited.isChecked();
-            if (cbReply != null && cbReply.isChecked() && replyToMessage != null) {
+            spec.markRead = swRead.isChecked();
+            spec.edited = swEdited.isChecked();
+            if (swReply != null && swReply.isChecked() && replyToMessage != null) {
                 spec.replyToMsgId = replyToMessage.getId();
             }
             applyParsedTime(spec, timeEt.getText().toString().trim());
 
             XenongramFakeStore.injectSingle(currentAccount, dialogId, spec);
-            Toast.makeText(context, "Фейк-сообщение вставлено", Toast.LENGTH_SHORT).show();
             if (sheetHolder[0] != null) sheetHolder[0].dismiss();
         });
-        singleBox.addView(sendSingleBtn, makeButtonLp());
+        singleBox.addView(sendSingleBtn, makeTopMarginLp(14));
 
         // --- TAB 2: BATCH CONVERSATION & TEMPLATES ---
-        batchBox.addView(makeLabel(context, "Сохранённые шаблоны:"));
-        LinearLayout tplChips = new LinearLayout(context);
-        tplChips.setOrientation(LinearLayout.VERTICAL);
-        batchBox.addView(tplChips);
+        batchBox.addView(XenongramUi.createSectionLabel(context, "Шаблоны"));
+        LinearLayout tplList = new LinearLayout(context);
+        tplList.setOrientation(LinearLayout.VERTICAL);
+        batchBox.addView(tplList);
 
-        batchBox.addView(makeLabel(context, "Реплики диалога:"));
+        batchBox.addView(XenongramUi.createSectionLabel(context, "Реплики"));
         LinearLayout rowsContainer = new LinearLayout(context);
         rowsContainer.setOrientation(LinearLayout.VERTICAL);
         batchBox.addView(rowsContainer);
@@ -194,30 +158,26 @@ public final class XenongramFakeDialog {
         Runnable refreshTemplates = new Runnable() {
             @Override
             public void run() {
-                tplChips.removeAllViews();
+                tplList.removeAllViews();
                 for (XenongramFakeStore.FakeTemplate tpl : XenongramFakeStore.getTemplates()) {
-                    LinearLayout row = new LinearLayout(context);
+                    LinearLayout row = XenongramUi.createGlassCard(context, 10);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setBackground(XenongramTheme.createGlassCardDrawable(10, 0x33FFFFFF, false));
-                    row.setPadding(AndroidUtilities.dp(10), AndroidUtilities.dp(6), AndroidUtilities.dp(10), AndroidUtilities.dp(6));
                     LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     rlp.setMargins(0, AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4));
 
                     TextView nameTv = new TextView(context);
                     nameTv.setText(tpl.name + " (" + tpl.messages.size() + ")");
-                    nameTv.setTextColor(Color.WHITE);
-                    nameTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+                    nameTv.setTextColor(0xF0F4F6FB);
+                    nameTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
                     row.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                    TextView loadTv = new TextView(context);
-                    loadTv.setText("Загрузить");
-                    loadTv.setTextColor(XenongramTheme.brightAccent());
-                    loadTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
-                    loadTv.setTypeface(Typeface.DEFAULT_BOLD);
-                    loadTv.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(4), AndroidUtilities.dp(8), AndroidUtilities.dp(4));
-                    loadTv.setOnClickListener(v -> {
+                    XenongramUi.GlassButton loadBtn = new XenongramUi.GlassButton(
+                            context, "Загрузить", XenongramUi.GlassButton.STYLE_GLASS);
+                    loadBtn.setMinimumHeight(AndroidUtilities.dp(34));
+                    loadBtn.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(6), AndroidUtilities.dp(12), AndroidUtilities.dp(6));
+                    loadBtn.setOnClickListener(v -> {
                         rowsContainer.removeAllViews();
                         batchRows.clear();
                         for (XenongramFakeStore.FakeMessageSpec s : tpl.messages) {
@@ -226,20 +186,19 @@ public final class XenongramFakeDialog {
                             rowsContainer.addView(h.root);
                         }
                     });
-                    row.addView(loadTv);
+                    row.addView(loadBtn);
 
                     if (!tpl.id.startsWith("builtin_")) {
-                        TextView delTv = new TextView(context);
-                        delTv.setText("✕");
-                        delTv.setTextColor(0xFFFF6B6B);
-                        delTv.setPadding(AndroidUtilities.dp(6), AndroidUtilities.dp(4), AndroidUtilities.dp(4), AndroidUtilities.dp(4));
-                        delTv.setOnClickListener(v -> {
+                        XenongramUi.GlassIconPill delPill = new XenongramUi.GlassIconPill(context, R.drawable.msg_close, "Удалить");
+                        delPill.setOnClickListener(v -> {
                             XenongramFakeStore.deleteTemplate(tpl.id);
                             run();
                         });
-                        row.addView(delTv);
+                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(AndroidUtilities.dp(34), AndroidUtilities.dp(34));
+                        dlp.setMargins(AndroidUtilities.dp(6), 0, 0, 0);
+                        row.addView(delPill, dlp);
                     }
-                    tplChips.addView(row, rlp);
+                    tplList.addView(row, rlp);
                 }
             }
         };
@@ -247,14 +206,17 @@ public final class XenongramFakeDialog {
         addEmptyRow.run();
         addEmptyRow.run();
 
-        TextView addRowBtn = makeActionButton(context, "+ Добавить реплику", false);
+        EditText tplNameEt = XenongramUi.createGlassInput(context, "Название шаблона", "", false);
+        batchBox.addView(tplNameEt, makeTopMarginLp(10));
+
+        LinearLayout batchSecRow = new LinearLayout(context);
+        batchSecRow.setOrientation(LinearLayout.HORIZONTAL);
+        XenongramUi.GlassButton addRowBtn = new XenongramUi.GlassButton(
+                context, "Реплика", XenongramUi.GlassButton.STYLE_GLASS, R.drawable.msg_add);
         addRowBtn.setOnClickListener(v -> addEmptyRow.run());
-        batchBox.addView(addRowBtn, makeButtonLp());
 
-        EditText tplNameEt = makeInput(context, "Название нового шаблона (необязательно)", false);
-        batchBox.addView(tplNameEt, makeInputLp());
-
-        TextView saveTplBtn = makeActionButton(context, "Сохранить как шаблон", false);
+        XenongramUi.GlassButton saveTplBtn = new XenongramUi.GlassButton(
+                context, "Сохранить шаблон", XenongramUi.GlassButton.STYLE_GLASS);
         saveTplBtn.setOnClickListener(v -> {
             String n = tplNameEt.getText().toString().trim();
             List<XenongramFakeStore.FakeMessageSpec> specs = collectBatchSpecs(batchRows);
@@ -267,9 +229,17 @@ public final class XenongramFakeDialog {
             refreshTemplates.run();
             Toast.makeText(context, "Шаблон сохранён", Toast.LENGTH_SHORT).show();
         });
-        batchBox.addView(saveTplBtn, makeButtonLp());
 
-        TextView injectBatchBtn = makeActionButton(context, "Вставить всю переписку в чат", true);
+        LinearLayout.LayoutParams halfLeft = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        halfLeft.setMargins(0, 0, AndroidUtilities.dp(5), 0);
+        LinearLayout.LayoutParams halfRight = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f);
+        halfRight.setMargins(AndroidUtilities.dp(5), 0, 0, 0);
+        batchSecRow.addView(addRowBtn, halfLeft);
+        batchSecRow.addView(saveTplBtn, halfRight);
+        batchBox.addView(batchSecRow, makeTopMarginLp(10));
+
+        XenongramUi.GlassButton injectBatchBtn = new XenongramUi.GlassButton(
+                context, "Вставить переписку", XenongramUi.GlassButton.STYLE_PRIMARY, R.drawable.msg_send);
         injectBatchBtn.setOnClickListener(v -> {
             List<XenongramFakeStore.FakeMessageSpec> specs = collectBatchSpecs(batchRows);
             if (specs.isEmpty()) {
@@ -277,33 +247,33 @@ public final class XenongramFakeDialog {
                 return;
             }
             XenongramFakeStore.injectBatch(currentAccount, dialogId, specs);
-            Toast.makeText(context, "Вставлено сообщений: " + specs.size(), Toast.LENGTH_SHORT).show();
             if (sheetHolder[0] != null) sheetHolder[0].dismiss();
         });
-        batchBox.addView(injectBatchBtn, makeButtonLp());
+        batchBox.addView(injectBatchBtn, makeTopMarginLp(10));
 
-        // Clear fakes in this chat button (always accessible at bottom)
+        // Clear fakes button (only when fakes exist in this chat)
         if (fakeCount > 0) {
-            TextView clearBtn = makeActionButton(context, "Удалить все фейк-сообщения в этом чате (" + fakeCount + ")", false);
-            clearBtn.setTextColor(0xFFFF7A85);
+            XenongramUi.GlassButton clearBtn = new XenongramUi.GlassButton(
+                    context, "Удалить фейки в чате (" + fakeCount + ")", XenongramUi.GlassButton.STYLE_DANGER, R.drawable.msg_delete);
             clearBtn.setOnClickListener(v -> {
                 XenongramFakeStore.clearChatFakes(currentAccount, dialogId);
-                Toast.makeText(context, "Все фейки в чате удалены", Toast.LENGTH_SHORT).show();
                 if (sheetHolder[0] != null) sheetHolder[0].dismiss();
             });
-            root.addView(clearBtn, makeButtonLp());
+            root.addView(clearBtn, makeTopMarginLp(10));
         }
 
-        builder.setCustomView(scroll);
-        BottomSheet sheet = builder.create();
-        sheetHolder[0] = sheet;
-        sheet.show();
+        sheetHolder[0] = XenongramUi.showGlassSheet(
+                context,
+                "Фейк-сообщение",
+                fakeCount > 0 ? ("В чате: " + fakeCount) : null,
+                root,
+                true);
     }
 
     private static final class BatchRowHolder {
         LinearLayout root;
         int senderKind;
-        TextView senderBtn;
+        XenongramUi.GlassButton senderBtn;
         EditText textEt;
         EditText offsetEt;
     }
@@ -318,14 +288,10 @@ public final class XenongramFakeDialog {
         BatchRowHolder h = new BatchRowHolder();
         h.senderKind = initialSender;
 
-        LinearLayout card = new LinearLayout(context);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(XenongramTheme.createGlassCardDrawable(12, 0x33FFFFFF, false));
-        int p = AndroidUtilities.dp(10);
-        card.setPadding(p, p, p, p);
+        LinearLayout card = XenongramUi.createGlassCard(context, 10);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.setMargins(0, AndroidUtilities.dp(5), 0, AndroidUtilities.dp(5));
+        clp.setMargins(0, AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4));
         card.setLayoutParams(clp);
         h.root = card;
 
@@ -333,42 +299,48 @@ public final class XenongramFakeDialog {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView senderBtn = new TextView(context);
-        senderBtn.setText(senderLabel(h.senderKind));
-        senderBtn.setTextColor(XenongramTheme.brightAccent());
-        senderBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        senderBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        XenongramUi.GlassButton senderBtn = new XenongramUi.GlassButton(
+                context,
+                senderLabel(h.senderKind),
+                h.senderKind == XenongramFakeStore.SENDER_ME
+                        ? XenongramUi.GlassButton.STYLE_PRIMARY
+                        : XenongramUi.GlassButton.STYLE_GLASS);
+        senderBtn.setMinimumHeight(AndroidUtilities.dp(34));
+        senderBtn.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(6), AndroidUtilities.dp(12), AndroidUtilities.dp(6));
         senderBtn.setOnClickListener(v -> {
             h.senderKind = (h.senderKind == XenongramFakeStore.SENDER_PARTNER)
                     ? XenongramFakeStore.SENDER_ME
                     : XenongramFakeStore.SENDER_PARTNER;
             senderBtn.setText(senderLabel(h.senderKind));
+            senderBtn.setBackground(new XenongramUi.GlassSurfaceDrawable(
+                    h.senderKind == XenongramFakeStore.SENDER_ME
+                            ? XenongramUi.GlassSurfaceDrawable.TYPE_PRIMARY_BUTTON
+                            : XenongramUi.GlassSurfaceDrawable.TYPE_GLASS_BUTTON,
+                    12f, 0));
         });
         h.senderBtn = senderBtn;
         top.addView(senderBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        EditText offsetEt = makeInput(context, "+сек", false);
+        EditText offsetEt = XenongramUi.createGlassInput(context, "+сек", String.valueOf(offsetSec), false);
         offsetEt.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
-        offsetEt.setText(String.valueOf(offsetSec));
         offsetEt.setGravity(Gravity.CENTER);
+        offsetEt.setPadding(AndroidUtilities.dp(6), AndroidUtilities.dp(6), AndroidUtilities.dp(6), AndroidUtilities.dp(6));
         h.offsetEt = offsetEt;
-        top.addView(offsetEt, new LinearLayout.LayoutParams(AndroidUtilities.dp(72), AndroidUtilities.dp(34)));
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(AndroidUtilities.dp(68), AndroidUtilities.dp(34));
+        olp.setMargins(AndroidUtilities.dp(8), 0, AndroidUtilities.dp(6), 0);
+        top.addView(offsetEt, olp);
 
-        TextView del = new TextView(context);
-        del.setText(" ✕ ");
-        del.setTextColor(0xFFFF6B6B);
-        del.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-        del.setOnClickListener(v -> {
+        XenongramUi.GlassIconPill delPill = new XenongramUi.GlassIconPill(context, R.drawable.msg_close, "Удалить");
+        delPill.setOnClickListener(v -> {
             container.removeView(card);
             list.remove(h);
         });
-        top.addView(del);
+        top.addView(delPill, new LinearLayout.LayoutParams(AndroidUtilities.dp(34), AndroidUtilities.dp(34)));
         card.addView(top);
 
-        EditText textEt = makeInput(context, "Текст реплики...", false);
-        textEt.setText(initialText);
+        EditText textEt = XenongramUi.createGlassInput(context, "Текст реплики", initialText, false);
         h.textEt = textEt;
-        card.addView(textEt, makeInputLp());
+        card.addView(textEt, makeTopMarginLp(8));
         return h;
     }
 
@@ -392,7 +364,7 @@ public final class XenongramFakeDialog {
     }
 
     private static String senderLabel(int kind) {
-        return kind == XenongramFakeStore.SENDER_ME ? "📤 От меня (нажмите чтобы сменить)" : "📥 Собеседник (нажмите чтобы сменить)";
+        return kind == XenongramFakeStore.SENDER_ME ? "От меня" : "Собеседник";
     }
 
     private static void applyParsedTime(XenongramFakeStore.FakeMessageSpec spec, String raw) {
@@ -408,100 +380,16 @@ public final class XenongramFakeDialog {
                 cal.set(Calendar.SECOND, 0);
                 spec.dateUnix = (int) (cal.getTimeInMillis() / 1000L);
             } else {
-                int mins = Integer.parseInt(raw);
+                int mins = Integer.parseInt(raw.replaceAll("[^0-9\\-]", ""));
                 spec.offsetSeconds = mins * 60;
             }
         } catch (Throwable ignored) {}
     }
 
-    private static TextView makeTabButton(Context c, String text, boolean active) {
-        TextView tv = new TextView(c);
-        tv.setText(text);
-        tv.setGravity(Gravity.CENTER);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        styleTab(tv, active);
-        return tv;
-    }
-
-    private static void styleTab(TextView tv, boolean active) {
-        tv.setTextColor(active ? Color.WHITE : 0xAAFFFFFF);
-        tv.setBackground(active
-                ? XenongramTheme.createAccentPillDrawable(12)
-                : XenongramTheme.createGlassCardDrawable(12, 0x33FFFFFF, false));
-    }
-
-    private static TextView makeLabel(Context c, String text) {
-        TextView tv = new TextView(c);
-        tv.setText(text);
-        tv.setTextColor(0xCCFFFFFF);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
-        tv.setPadding(0, AndroidUtilities.dp(8), 0, AndroidUtilities.dp(4));
-        return tv;
-    }
-
-    private static RadioButton makeRadio(Context c, String text) {
-        RadioButton rb = new RadioButton(c);
-        rb.setText(text);
-        rb.setTextColor(Color.WHITE);
-        rb.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        rb.setPadding(0, 0, AndroidUtilities.dp(10), 0);
-        return rb;
-    }
-
-    private static CheckBox makeCheckbox(Context c, String text, boolean checked) {
-        CheckBox cb = new CheckBox(c);
-        cb.setText(text);
-        cb.setTextColor(Color.WHITE);
-        cb.setChecked(checked);
-        cb.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
-        return cb;
-    }
-
-    private static EditText makeInput(Context c, String hint, boolean multiLine) {
-        EditText et = new EditText(c);
-        et.setHint(hint);
-        et.setHintTextColor(0x66FFFFFF);
-        et.setTextColor(Color.WHITE);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        et.setBackground(XenongramTheme.createGlassCardDrawable(10, 0x38FFFFFF, false));
-        int p = AndroidUtilities.dp(10);
-        et.setPadding(p, AndroidUtilities.dp(8), p, AndroidUtilities.dp(8));
-        if (multiLine) {
-            et.setMinLines(2);
-            et.setMaxLines(5);
-            et.setGravity(Gravity.TOP | Gravity.START);
-        } else {
-            et.setSingleLine(true);
-        }
-        return et;
-    }
-
-    private static TextView makeActionButton(Context c, String text, boolean primary) {
-        TextView tv = new TextView(c);
-        tv.setText(text);
-        tv.setTextColor(Color.WHITE);
-        tv.setGravity(Gravity.CENTER);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(11), AndroidUtilities.dp(14), AndroidUtilities.dp(11));
-        tv.setBackground(primary
-                ? XenongramTheme.createAccentPillDrawable(14)
-                : XenongramTheme.createGlassCardDrawable(14, 0x44FFFFFF, false));
-        return tv;
-    }
-
-    private static LinearLayout.LayoutParams makeInputLp() {
+    private static LinearLayout.LayoutParams makeTopMarginLp(int topDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4));
-        return lp;
-    }
-
-    private static LinearLayout.LayoutParams makeButtonLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, AndroidUtilities.dp(10), 0, AndroidUtilities.dp(2));
+        lp.setMargins(0, AndroidUtilities.dp(topDp), 0, 0);
         return lp;
     }
 }

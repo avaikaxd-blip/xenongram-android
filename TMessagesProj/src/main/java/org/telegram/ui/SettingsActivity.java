@@ -795,7 +795,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(UItem.asShadow(null));
         }
 
-        items.add(SettingCell.Factory.of(100, 0xFFFF244C, 0xFF6B0B2A, R.drawable.settings_chat, "Xenongram Studio", "Liquid Glass · Rust · Фейк СМС · Профиль · TON Rent"));
+        items.add(SettingCell.Factory.of(100, org.xenongram.XenongramTheme.accentColor(), org.xenongram.XenongramTheme.deepAccent(), R.drawable.msg_palette, "Xenongram", "Цвет и стекло Liquid Glass"));
         items.add(UItem.asShadow(null));
 
         items.add(SettingCell.Factory.of(1, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_account, getString(R.string.SettingsAccount), getString(R.string.SettingsAccountInfo)));

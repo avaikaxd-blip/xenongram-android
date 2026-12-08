@@ -26,18 +26,18 @@ import java.io.FileOutputStream;
 public final class XenongramQuoteRenderer {
 
     public static final String[] STYLE_NAMES = new String[] {
-            "Xenon Crimson",
-            "Obsidian Glass",
-            "Cyber Neon",
-            "Telegram Dark",
-            "Snow Crystal"
+            "Кристалл",
+            "Обсидиан",
+            "Неон",
+            "Тёмный",
+            "Светлый"
     };
 
     public static final String[] NICK_EFFECT_NAMES = new String[] {
-            "Стиль темы",
-            "Однотонный акцент",
-            "RGB Glow",
-            "Мультицвет градиент"
+            "Обычный",
+            "Акцент",
+            "Свечение",
+            "Градиент"
     };
 
     private XenongramQuoteRenderer() {}

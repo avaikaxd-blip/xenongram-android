@@ -7,19 +7,21 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
-import android.graphics.Typeface;
+import android.graphics.RectF;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
+
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.ui.ActionBar.BottomSheet;
 
@@ -29,15 +31,16 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 /**
- * Xenongram Paint Studio for Android.
- * Touch canvas with smooth Bezier strokes, brush size & palette, eraser,
- * native Rust RLE-compressed Undo stack (xg_blob_compress_rgba), and 1-tap send to chat.
+ * Xenongram Paint Liquid Glass BottomSheet.
+ * Minimalist glass toolbar with vector icon pills (Undo / Theme / Clear),
+ * rounded obsidian canvas with Rust RLE Undo stack, 3D crystal color orbs,
+ * custom crystal brush slider, and tactile primary send button.
  */
 public final class XenongramPaintDialog {
 
     private static final int[] PALETTE = new int[] {
-            0xFFFF244C, 0xFFFFFFFF, 0xFF38BDF8, 0xFFA855F7,
-            0xFF10B981, 0xFFFACC15, 0xFFFF7A00, 0xFF0F172A
+            0xFF2DAEE0, 0xFFD62240, 0xFFFFFFFF, 0xFFA855F7,
+            0xFF10B981, 0xFFFACC15, 0xFFFF7A00, 0xFF94A3B8
     };
 
     private XenongramPaintDialog() {}
@@ -45,91 +48,92 @@ public final class XenongramPaintDialog {
     public static void show(Context context, int currentAccount, long dialogId) {
         if (context == null) return;
 
-        BottomSheet.Builder builder = new BottomSheet.Builder(context);
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0A0A11);
-        int pad = AndroidUtilities.dp(14);
-        root.setPadding(pad, AndroidUtilities.dp(12), pad, AndroidUtilities.dp(16));
-
-        // Top bar
-        LinearLayout top = new LinearLayout(context);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(context);
-        title.setText("Xenongram · Paint Studio");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        int pad = AndroidUtilities.dp(16);
+        root.setPadding(pad, AndroidUtilities.dp(2), pad, AndroidUtilities.dp(20));
 
         PaintCanvasView canvasView = new PaintCanvasView(context);
 
-        TextView undoBtn = makeSmallBtn(context, "↶ Undo");
-        undoBtn.setOnClickListener(v -> canvasView.undo());
-        TextView clearBtn = makeSmallBtn(context, "Очистить");
-        clearBtn.setOnClickListener(v -> canvasView.clearCanvas());
-        top.addView(undoBtn);
-        top.addView(clearBtn);
-        root.addView(top);
+        // Minimal header row with glass vector icon pills
+        LinearLayout topBar = new LinearLayout(context);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
 
-        // Drawing canvas
+        TextView title = new TextView(context);
+        title.setText("Рисунок");
+        title.setTextColor(0xFFF5F7FC);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17f);
+        title.setTypeface(AndroidUtilities.bold());
+        topBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        XenongramUi.GlassIconPill undoPill = new XenongramUi.GlassIconPill(context, R.drawable.msg_retry, "Отменить");
+        undoPill.setOnClickListener(v -> canvasView.undo());
+        XenongramUi.GlassIconPill themePill = new XenongramUi.GlassIconPill(context, R.drawable.msg_theme, "Фон");
+        themePill.setOnClickListener(v -> canvasView.toggleCanvasTheme());
+        XenongramUi.GlassIconPill clearPill = new XenongramUi.GlassIconPill(context, R.drawable.msg_delete, "Очистить");
+        clearPill.setOnClickListener(v -> canvasView.clearCanvas());
+
+        int pillSz = AndroidUtilities.dp(34);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(pillSz, pillSz);
+        pLp.setMargins(AndroidUtilities.dp(6), 0, 0, 0);
+        topBar.addView(undoPill, new LinearLayout.LayoutParams(pillSz, pillSz));
+        topBar.addView(themePill, pLp);
+        topBar.addView(clearPill, new LinearLayout.LayoutParams(pLp));
+        root.addView(topBar);
+
+        // Rounded framed drawing canvas
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(340));
-        clp.setMargins(0, AndroidUtilities.dp(10), 0, AndroidUtilities.dp(10));
+                ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(330));
+        clp.setMargins(0, AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12));
         root.addView(canvasView, clp);
 
-        // Color palette row
+        // 8 Glossy 3D Crystal Color Orbs
         LinearLayout colorsRow = new LinearLayout(context);
         colorsRow.setOrientation(LinearLayout.HORIZONTAL);
-        colorsRow.setGravity(Gravity.CENTER);
-        for (int col : PALETTE) {
-            View dot = new View(context);
-            dot.setBackground(XenongramTheme.createGlassCardDrawable(16, 0xAAFFFFFF, false));
-            dot.getBackground().setTint(col);
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(AndroidUtilities.dp(30), AndroidUtilities.dp(30));
-            dlp.setMargins(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
-            dot.setOnClickListener(v -> canvasView.setBrushColor(col));
-            colorsRow.addView(dot, dlp);
+        colorsRow.setGravity(Gravity.CENTER_VERTICAL);
+        final XenongramUi.GlassColorOrb[] orbs = new XenongramUi.GlassColorOrb[PALETTE.length];
+        for (int i = 0; i < PALETTE.length; i++) {
+            final int col = PALETTE[i];
+            final int idx = i;
+            XenongramUi.GlassColorOrb orb = new XenongramUi.GlassColorOrb(context, col, i == 0);
+            orb.setOnClickListener(v -> {
+                canvasView.setBrushColor(col);
+                for (int j = 0; j < orbs.length; j++) {
+                    if (orbs[j] != null) orbs[j].setOrbSelected(j == idx);
+                }
+            });
+            orbs[i] = orb;
+            colorsRow.addView(orb, new LinearLayout.LayoutParams(0, AndroidUtilities.dp(34), 1f));
         }
         root.addView(colorsRow);
 
-        // Brush size slider
+        // Brush size row with custom GlassSlider
         LinearLayout sizeRow = new LinearLayout(context);
         sizeRow.setOrientation(LinearLayout.HORIZONTAL);
         sizeRow.setGravity(Gravity.CENTER_VERTICAL);
-        sizeRow.setPadding(0, AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8));
+        sizeRow.setPadding(AndroidUtilities.dp(2), AndroidUtilities.dp(8), AndroidUtilities.dp(2), AndroidUtilities.dp(8));
+
         TextView szLbl = new TextView(context);
-        szLbl.setText("Кисть:");
-        szLbl.setTextColor(0xCCFFFFFF);
-        szLbl.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        szLbl.setText("Кисть");
+        szLbl.setTextColor(0xAADCE3F5);
+        szLbl.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f);
         sizeRow.addView(szLbl);
-        SeekBar seek = new SeekBar(context);
-        seek.setMax(42);
-        seek.setProgress(10);
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                canvasView.setBrushSize(Math.max(3, p + 3));
-            }
-            @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) {}
-        });
-        sizeRow.addView(seek, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView bgToggle = makeSmallBtn(context, "Фон");
-        bgToggle.setOnClickListener(v -> canvasView.toggleCanvasTheme());
-        sizeRow.addView(bgToggle);
+
+        XenongramUi.GlassSlider slider = new XenongramUi.GlassSlider(context, 3, 40, 11, (val, finished) ->
+                canvasView.setBrushSize(val));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        slp.setMargins(AndroidUtilities.dp(10), 0, 0, 0);
+        sizeRow.addView(slider, slp);
         root.addView(sizeRow);
 
         final BottomSheet[] sheetHolder = new BottomSheet[1];
 
-        TextView sendBtn = new TextView(context);
-        sendBtn.setText(dialogId != 0 ? "Отправить рисунок в чат" : "Сохранить рисунок PNG");
-        sendBtn.setTextColor(Color.WHITE);
-        sendBtn.setGravity(Gravity.CENTER);
-        sendBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
-        sendBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        sendBtn.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(12), AndroidUtilities.dp(14), AndroidUtilities.dp(12));
-        sendBtn.setBackground(XenongramTheme.createAccentPillDrawable(14));
+        XenongramUi.GlassButton sendBtn = new XenongramUi.GlassButton(
+                context,
+                dialogId != 0 ? "Отправить в чат" : "Сохранить PNG",
+                XenongramUi.GlassButton.STYLE_PRIMARY,
+                dialogId != 0 ? R.drawable.msg_send : R.drawable.msg_photos);
         sendBtn.setOnClickListener(v -> {
             Bitmap outBmp = canvasView.exportBitmap();
             if (outBmp == null) return;
@@ -146,7 +150,6 @@ public final class XenongramPaintDialog {
                         dialogId,
                         null, null, null, null, null, null, null,
                         0, null, true, 0, 0, null);
-                Toast.makeText(context, "Рисунок отправлен в чат", Toast.LENGTH_SHORT).show();
             } else {
                 Toast.makeText(context, "Сохранено: " + out.getName(), Toast.LENGTH_SHORT).show();
             }
@@ -155,25 +158,8 @@ public final class XenongramPaintDialog {
         root.addView(sendBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        builder.setCustomView(root);
-        BottomSheet sheet = builder.create();
-        sheet.setAllowNestedScroll(false);
-        sheetHolder[0] = sheet;
-        sheet.show();
-    }
-
-    private static TextView makeSmallBtn(Context c, String text) {
-        TextView tv = new TextView(c);
-        tv.setText(text);
-        tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
-        tv.setPadding(AndroidUtilities.dp(10), AndroidUtilities.dp(6), AndroidUtilities.dp(10), AndroidUtilities.dp(6));
-        tv.setBackground(XenongramTheme.createGlassCardDrawable(10, 0x44FFFFFF, false));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(AndroidUtilities.dp(6), 0, 0, 0);
-        tv.setLayoutParams(lp);
-        return tv;
+        // Title is inside topBar alongside icon pills, so pass null to sheet header
+        sheetHolder[0] = XenongramUi.showGlassSheet(context, null, null, root, false);
     }
 
     private static final class PaintCanvasView extends View {
@@ -181,8 +167,10 @@ public final class XenongramPaintDialog {
         private Canvas drawCanvas;
         private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
         private final Path currentPath = new Path();
+        private final Path clipPath = new Path();
+        private final RectF bounds = new RectF();
         private final Deque<byte[]> undoStack = new ArrayDeque<>();
-        private int bgColor = 0xFF10101A;
+        private int bgColor = 0xFF0B0E17;
         private float lastX;
         private float lastY;
 
@@ -191,9 +179,8 @@ public final class XenongramPaintDialog {
             brush.setStyle(Paint.Style.STROKE);
             brush.setStrokeJoin(Paint.Join.ROUND);
             brush.setStrokeCap(Paint.Cap.ROUND);
-            brush.setColor(0xFFFF244C);
-            brush.setStrokeWidth(AndroidUtilities.dp(6));
-            setBackground(XenongramTheme.createGlassCardDrawable(14, 0x55FFFFFF, false));
+            brush.setColor(PALETTE[0]);
+            brush.setStrokeWidth(AndroidUtilities.dp(5.5f));
         }
 
         void setBrushColor(int color) {
@@ -206,7 +193,7 @@ public final class XenongramPaintDialog {
 
         void toggleCanvasTheme() {
             pushUndo();
-            bgColor = (bgColor == 0xFF10101A) ? Color.WHITE : 0xFF10101A;
+            bgColor = (bgColor == 0xFF0B0E17) ? 0xFFF8FAFC : 0xFF0B0E17;
             if (drawCanvas != null) {
                 drawCanvas.drawColor(bgColor, PorterDuff.Mode.SRC);
             }
@@ -262,12 +249,23 @@ public final class XenongramPaintDialog {
         }
 
         @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            if (bitmap != null) {
-                canvas.drawBitmap(bitmap, 0, 0, null);
+        protected void onDraw(@NonNull Canvas canvas) {
+            bounds.set(0.5f, 0.5f, getWidth() - 0.5f, getHeight() - 0.5f);
+            float r = AndroidUtilities.dp(18);
+            clipPath.rewind();
+            clipPath.addRoundRect(bounds, r, r, Path.Direction.CW);
+
+            int save = canvas.save();
+            try {
+                canvas.clipPath(clipPath);
+                if (bitmap != null) {
+                    canvas.drawBitmap(bitmap, 0, 0, null);
+                }
+                canvas.drawPath(currentPath, brush);
+            } finally {
+                canvas.restoreToCount(save);
             }
-            canvas.drawPath(currentPath, brush);
+            XenongramTheme.drawSpecularBorder(canvas, clipPath, bounds, 0.20f, 1f, true);
         }
 
         @Override

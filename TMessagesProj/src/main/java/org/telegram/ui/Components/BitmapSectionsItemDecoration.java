@@ -78,6 +78,8 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     private int animatedSectionsCount;
     private float[] animatedGroups = new float[32];
     private int animatedGroupsCount;
+    private float[] xgGlassRects = new float[64];
+    private int xgGlassRectsCount;
 
     public BitmapSectionsItemDecoration(
             RecyclerListView parent,
@@ -151,6 +153,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     @Override
     public void onDraw(@NonNull Canvas canvas, @NonNull RecyclerView recyclerView, @NonNull RecyclerView.State state) {
         if (recyclerView != parent) return;
+        xgGlassRectsCount = 0;
         updateBackgroundColor();
         if (!drawBackground) {
             drawSectionsBackgrounds(canvas);
@@ -544,6 +547,18 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             canvas.drawRoundRect(rect, radius, radius, sectionPaint);
             return;
         }
+        if (rect.width() > 8f && rect.height() > 8f && alpha > 0.05f) {
+            if (xgGlassRectsCount + 5 > xgGlassRects.length) {
+                final float[] expanded = new float[xgGlassRects.length * 2];
+                System.arraycopy(xgGlassRects, 0, expanded, 0, xgGlassRectsCount);
+                xgGlassRects = expanded;
+            }
+            xgGlassRects[xgGlassRectsCount++] = rect.left;
+            xgGlassRects[xgGlassRectsCount++] = rect.top;
+            xgGlassRects[xgGlassRectsCount++] = rect.right;
+            xgGlassRects[xgGlassRectsCount++] = rect.bottom;
+            xgGlassRects[xgGlassRectsCount++] = alpha;
+        }
         if (drawBackground) {
             sectionPaint.setColor(getSectionColor(alpha));
             if (sectionColorBackgroundDrawn && alpha >= 1.0f) {
@@ -674,6 +689,17 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         if (collectingCornerVertices) {
             collectingCornerVertices = false;
             flushCornerVertices(canvas);
+        }
+        for (int i = 0; i + 4 < xgGlassRectsCount; i += 5) {
+            org.xenongram.XenongramTheme.drawGlassCardRimAndCaustic(
+                    canvas,
+                    xgGlassRects[i],
+                    xgGlassRects[i + 1],
+                    xgGlassRects[i + 2],
+                    xgGlassRects[i + 3],
+                    radius,
+                    radius,
+                    xgGlassRects[i + 4]);
         }
     }
 

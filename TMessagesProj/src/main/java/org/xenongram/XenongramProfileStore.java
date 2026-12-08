@@ -357,12 +357,12 @@ public final class XenongramProfileStore {
         if (Boolean.TRUE.equals(ov.frozen)) {
             if (sb.length() > 0) sb.append("\n\n");
             sb.append(isCyrillicLocale()
-                    ? ("❄️ Аккаунт заморожен. Апелляция доступна ещё " + ov.freezeAppealDays + " дн.")
-                    : ("❄️ Account is frozen. Appeal available for " + ov.freezeAppealDays + " more days."));
+                    ? ("Аккаунт заморожен. Апелляция доступна ещё " + ov.freezeAppealDays + " дн.")
+                    : ("Account is frozen. Appeal available for " + ov.freezeAppealDays + " more days."));
         }
         if (!ov.customGifts.isEmpty()) {
             if (sb.length() > 0) sb.append("\n\n");
-            sb.append(isCyrillicLocale() ? "🎁 Коллекционные NFT подарки: " : "🎁 Collectible NFT Gifts: ");
+            sb.append(isCyrillicLocale() ? "Коллекционные NFT-подарки: " : "Collectible NFT Gifts: ");
             for (int i = 0; i < ov.customGifts.size(); i++) {
                 if (i > 0) sb.append(", ");
                 CustomGiftItem g = ov.customGifts.get(i);

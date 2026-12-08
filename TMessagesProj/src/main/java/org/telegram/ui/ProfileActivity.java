@@ -12508,7 +12508,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             if (userId != 0) {
-                otherItem.addSubItem(9001, R.drawable.msg_edit, "Xenongram Профиль");
+                otherItem.addSubItem(9001, R.drawable.msg_edit, "Локальный профиль");
             }
         } else if (chatId != 0) {
             TLRPC.Chat chat = getMessagesController().getChat(chatId);

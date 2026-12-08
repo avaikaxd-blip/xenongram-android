@@ -4622,10 +4622,10 @@ public class ChatActivity extends BaseFragment implements
             headerItem.lazilyAddSubItem(888, R.drawable.menu_download_round, "Dump Canvas");
         }
         if (headerItem != null && chatMode == MODE_DEFAULT) {
-            headerItem.lazilyAddSubItem(881, R.drawable.msg_edit, "Фейк СМС / Шаблоны");
-            headerItem.lazilyAddSubItem(882, R.drawable.msg_copy, "Quote Studio");
-            headerItem.lazilyAddSubItem(883, R.drawable.msg_gallery, "Paint Studio");
-            headerItem.lazilyAddSubItem(884, R.drawable.msg_addcontact, "Xenongram Профиль");
+            headerItem.lazilyAddSubItem(881, R.drawable.msg_edit, "Фейк-сообщение");
+            headerItem.lazilyAddSubItem(882, R.drawable.msg_copy, "Цитата");
+            headerItem.lazilyAddSubItem(883, R.drawable.msg_gallery, "Рисунок");
+            headerItem.lazilyAddSubItem(884, R.drawable.msg_addcontact, "Локальный профиль");
         }
         org.xenongram.XenongramRamOptimizer.notifyChatSwitched();
 
@@ -47466,10 +47466,10 @@ public class ChatActivity extends BaseFragment implements
                     icons.add(R.drawable.msg_copy);
                 }
                 if (chatMode == MODE_DEFAULT && selectedObject != null) {
-                    items.add("Цитата (Quote Studio)");
+                    items.add("Цитата");
                     options.add(OPTION_XG_QUOTE);
                     icons.add(R.drawable.msg_copy);
-                    items.add("Фейк-ответ (Фейк СМС)");
+                    items.add("Фейк-ответ");
                     options.add(OPTION_XG_FAKE_REPLY);
                     icons.add(R.drawable.menu_reply);
                 }

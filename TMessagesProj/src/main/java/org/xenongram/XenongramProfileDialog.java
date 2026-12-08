@@ -1,31 +1,23 @@
 package org.xenongram;
 
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import android.widget.Toast;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BottomSheet;
 
 /**
- * Xenongram Local Profile Studio Dialog for Android.
- * Configures per-user local overrides: Name, Bio, SCAM/FAKE (with exact official warning
- * auto-added to Bio), Frozen/Deleted account, Verified/Premium/Bot-Verify organization,
- * +888 Anonymous Number, NFT Usernames, and custom NFT Gifts.
+ * Xenongram Local Profile Liquid Glass BottomSheet.
+ * Configures per-user local overrides (Name, Bio, SCAM/FAKE with exact official warning
+ * in Bio, Frozen/Deleted, Verified, Premium, +888, Organization, NFT Gift).
+ * Clean grouped glass cards, native Telegram animated Switches, zero emojis.
  */
 public final class XenongramProfileDialog {
 
@@ -37,71 +29,96 @@ public final class XenongramProfileDialog {
         TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(userId);
         XenongramProfileStore.ProfileOverride existing = XenongramProfileStore.get(userId);
 
-        BottomSheet.Builder builder = new BottomSheet.Builder(context);
-        ScrollView scroll = new ScrollView(context);
-        scroll.setBackgroundColor(0xFF0A0A11);
-
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = AndroidUtilities.dp(16);
-        root.setPadding(pad, AndroidUtilities.dp(14), pad, AndroidUtilities.dp(20));
-        scroll.addView(root, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.setPadding(pad, AndroidUtilities.dp(2), pad, AndroidUtilities.dp(20));
 
-        TextView title = new TextView(context);
-        title.setText("Xenongram · Студия профиля");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
-
-        TextView sub = new TextView(context);
-        sub.setText("Локальные подмены для ID " + userId + " (видны только вам, сохраняются на диск)");
-        sub.setTextColor(0xAAFFFFFF);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
-        sub.setPadding(0, AndroidUtilities.dp(3), 0, AndroidUtilities.dp(10));
-        root.addView(sub);
-
-        EditText firstEt = addField(context, root, "Имя (пусто = не менять):",
+        // 2-column Name / Last Name
+        LinearLayout nameRow = new LinearLayout(context);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        EditText firstEt = XenongramUi.createGlassInput(context, "Имя",
                 existing != null && existing.firstName != null ? existing.firstName : "", false);
-        EditText lastEt = addField(context, root, "Фамилия:",
+        EditText lastEt = XenongramUi.createGlassInput(context, "Фамилия",
                 existing != null && existing.lastName != null ? existing.lastName : "", false);
-        EditText bioEt = addField(context, root, "Описание (Био):",
+        nameRow.addView(firstEt, halfLp(true));
+        nameRow.addView(lastEt, halfLp(false));
+        root.addView(nameRow);
+
+        // Bio
+        EditText bioEt = XenongramUi.createGlassInput(context, "О себе",
                 existing != null && existing.about != null ? existing.about : "", true);
-        EditText phoneEt = addField(context, root, "Анонимный номер (+888 ...):",
+        root.addView(bioEt, topLp(8));
+
+        // 2-column +888 / Organization
+        LinearLayout metaRow = new LinearLayout(context);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        EditText phoneEt = XenongramUi.createGlassInput(context, "Номер +888",
                 existing != null && existing.anonymousPhone != null ? existing.anonymousPhone : "", false);
-        EditText orgEt = addField(context, root, "Организация верификации (напр. Hold / Telegram):",
+        EditText orgEt = XenongramUi.createGlassInput(context, "Организация",
                 existing != null && existing.botVerifyOrg != null ? existing.botVerifyOrg : "", false);
+        metaRow.addView(phoneEt, halfLp(true));
+        metaRow.addView(orgEt, halfLp(false));
+        root.addView(metaRow, topLp(8));
 
-        TextView badgesLbl = new TextView(context);
-        badgesLbl.setText("Метки и состояние аккаунта:");
-        badgesLbl.setTextColor(XenongramTheme.brightAccent());
-        badgesLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        badgesLbl.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
-        badgesLbl.setPadding(0, AndroidUtilities.dp(10), 0, AndroidUtilities.dp(4));
-        root.addView(badgesLbl);
+        // Optional local NFT Gift
+        EditText giftTitleEt = XenongramUi.createGlassInput(context, "NFT-подарок (Plush Pepe #77)", "", false);
+        root.addView(giftTitleEt, topLp(8));
 
-        CheckBox cbScam = addCheck(context, root, "Метка SCAM (+ официальное предупреждение в Био)",
-                existing != null && Boolean.TRUE.equals(existing.scam));
-        CheckBox cbFake = addCheck(context, root, "Метка FAKE (+ официальное предупреждение в Био)",
-                existing != null && Boolean.TRUE.equals(existing.fake));
-        CheckBox cbVerified = addCheck(context, root, "Официальная галочка верификации (Verified)",
-                existing != null && Boolean.TRUE.equals(existing.verified));
-        CheckBox cbPremium = addCheck(context, root, "Звезда Telegram Premium",
-                existing != null && Boolean.TRUE.equals(existing.premium));
-        CheckBox cbFrozen = addCheck(context, root, "❄️ Замороженный аккаунт (Frozen)",
-                existing != null && Boolean.TRUE.equals(existing.frozen));
-        CheckBox cbDeleted = addCheck(context, root, "👻 Удалённый аккаунт (Deleted Account)",
-                existing != null && Boolean.TRUE.equals(existing.deleted));
+        // Grouped Glass Card with 6 native animated Telegram Switches (zero emojis!)
+        LinearLayout togglesCard = XenongramUi.createGlassCard(context, 0);
+        final XenongramUi.GlassSwitchRow[] swScamHolder = new XenongramUi.GlassSwitchRow[1];
+        final XenongramUi.GlassSwitchRow[] swFakeHolder = new XenongramUi.GlassSwitchRow[1];
 
-        cbScam.setOnCheckedChangeListener((b, ch) -> { if (ch) cbFake.setChecked(false); });
-        cbFake.setOnCheckedChangeListener((b, ch) -> { if (ch) cbScam.setChecked(false); });
+        XenongramUi.GlassSwitchRow swScam = new XenongramUi.GlassSwitchRow(
+                context, "Метка SCAM", existing != null && Boolean.TRUE.equals(existing.scam),
+                checked -> {
+                    if (checked && swFakeHolder[0] != null) swFakeHolder[0].setChecked(false, false);
+                });
+        XenongramUi.GlassSwitchRow swFake = new XenongramUi.GlassSwitchRow(
+                context, "Метка FAKE", existing != null && Boolean.TRUE.equals(existing.fake),
+                checked -> {
+                    if (checked && swScamHolder[0] != null) swScamHolder[0].setChecked(false, false);
+                });
+        swScamHolder[0] = swScam;
+        swFakeHolder[0] = swFake;
 
-        EditText giftTitleEt = addField(context, root, "Добавить локальный NFT подарок (название, напр. Plush Pepe #77):", "", false);
+        XenongramUi.GlassSwitchRow swVerified = new XenongramUi.GlassSwitchRow(
+                context, "Верификация", existing != null && Boolean.TRUE.equals(existing.verified), null);
+        XenongramUi.GlassSwitchRow swPremium = new XenongramUi.GlassSwitchRow(
+                context, "Telegram Premium", existing != null && Boolean.TRUE.equals(existing.premium), null);
+        XenongramUi.GlassSwitchRow swFrozen = new XenongramUi.GlassSwitchRow(
+                context, "Заморожен", existing != null && Boolean.TRUE.equals(existing.frozen), null);
+        XenongramUi.GlassSwitchRow swDeleted = new XenongramUi.GlassSwitchRow(
+                context, "Удалённый аккаунт", existing != null && Boolean.TRUE.equals(existing.deleted), null);
+
+        XenongramUi.GlassSwitchRow[] rows = new XenongramUi.GlassSwitchRow[] {
+                swScam, swFake, swVerified, swPremium, swFrozen, swDeleted
+        };
+        for (int i = 0; i < rows.length; i++) {
+            if (i > 0) togglesCard.addView(XenongramUi.createHairlineDivider(context));
+            togglesCard.addView(rows[i]);
+        }
+        root.addView(togglesCard, topLp(12));
 
         final BottomSheet[] sheetHolder = new BottomSheet[1];
 
-        TextView saveBtn = makeBtn(context, "Применить изменения", true);
+        // Side-by-side Reset (Danger Glass) + Apply (Primary Crystal) buttons
+        LinearLayout actions = new LinearLayout(context);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+
+        XenongramUi.GlassButton resetBtn = new XenongramUi.GlassButton(
+                context, "Сбросить", XenongramUi.GlassButton.STYLE_DANGER, R.drawable.msg_delete);
+        resetBtn.setOnClickListener(v -> {
+            XenongramProfileStore.reset(userId);
+            AccountInstance.getInstance(currentAccount).getNotificationCenter()
+                    .postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL);
+            if (onApplied != null) onApplied.run();
+            if (sheetHolder[0] != null) sheetHolder[0].dismiss();
+        });
+
+        XenongramUi.GlassButton saveBtn = new XenongramUi.GlassButton(
+                context, "Применить", XenongramUi.GlassButton.STYLE_PRIMARY, R.drawable.msg_check_s);
         saveBtn.setOnClickListener(v -> {
             XenongramProfileStore.ProfileOverride ov = existing != null ? existing : new XenongramProfileStore.ProfileOverride();
             ov.userId = userId;
@@ -117,12 +134,12 @@ public final class XenongramProfileDialog {
             ov.anonymousPhone = ph.isEmpty() ? null : ph;
             ov.botVerifyOrg = org.isEmpty() ? null : org;
 
-            ov.scam = cbScam.isChecked() ? Boolean.TRUE : null;
-            ov.fake = cbFake.isChecked() ? Boolean.TRUE : null;
-            ov.verified = cbVerified.isChecked() ? Boolean.TRUE : null;
-            ov.premium = cbPremium.isChecked() ? Boolean.TRUE : null;
-            ov.frozen = cbFrozen.isChecked() ? Boolean.TRUE : null;
-            ov.deleted = cbDeleted.isChecked() ? Boolean.TRUE : null;
+            ov.scam = swScam.isChecked() ? Boolean.TRUE : null;
+            ov.fake = swFake.isChecked() ? Boolean.TRUE : null;
+            ov.verified = swVerified.isChecked() ? Boolean.TRUE : null;
+            ov.premium = swPremium.isChecked() ? Boolean.TRUE : null;
+            ov.frozen = swFrozen.isChecked() ? Boolean.TRUE : null;
+            ov.deleted = swDeleted.isChecked() ? Boolean.TRUE : null;
 
             String giftRaw = giftTitleEt.getText().toString().trim();
             if (!giftRaw.isEmpty()) {
@@ -149,92 +166,36 @@ public final class XenongramProfileDialog {
             }
             AccountInstance.getInstance(currentAccount).getNotificationCenter()
                     .postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL);
-            if (onApplied != null) {
-                onApplied.run();
-            }
-            Toast.makeText(context, "Профиль обновлён локально", Toast.LENGTH_SHORT).show();
+            if (onApplied != null) onApplied.run();
             if (sheetHolder[0] != null) sheetHolder[0].dismiss();
         });
-        root.addView(saveBtn, makeBtnLp());
 
-        TextView resetBtn = makeBtn(context, "Сбросить все подмены профиля", false);
-        resetBtn.setTextColor(0xFFFF7A85);
-        resetBtn.setOnClickListener(v -> {
-            XenongramProfileStore.reset(userId);
-            AccountInstance.getInstance(currentAccount).getNotificationCenter()
-                    .postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL);
-            if (onApplied != null) {
-                onApplied.run();
-            }
-            Toast.makeText(context, "Подмены профиля сброшены", Toast.LENGTH_SHORT).show();
-            if (sheetHolder[0] != null) sheetHolder[0].dismiss();
-        });
-        root.addView(resetBtn, makeBtnLp());
+        LinearLayout.LayoutParams lpReset = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lpReset.setMargins(0, 0, AndroidUtilities.dp(5), 0);
+        LinearLayout.LayoutParams lpSave = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.45f);
+        lpSave.setMargins(AndroidUtilities.dp(5), 0, 0, 0);
+        actions.addView(resetBtn, lpReset);
+        actions.addView(saveBtn, lpSave);
+        root.addView(actions, topLp(14));
 
-        builder.setCustomView(scroll);
-        BottomSheet sheet = builder.create();
-        sheetHolder[0] = sheet;
-        sheet.show();
+        sheetHolder[0] = XenongramUi.showGlassSheet(
+                context,
+                "Локальный профиль",
+                "ID " + userId,
+                root,
+                true);
     }
 
-    private static EditText addField(Context c, LinearLayout root, String label, String initial, boolean multi) {
-        TextView tv = new TextView(c);
-        tv.setText(label);
-        tv.setTextColor(0xCCFFFFFF);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
-        tv.setPadding(0, AndroidUtilities.dp(8), 0, AndroidUtilities.dp(3));
-        root.addView(tv);
+    private static LinearLayout.LayoutParams halfLp(boolean left) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(left ? 0 : AndroidUtilities.dp(4), 0, left ? AndroidUtilities.dp(4) : 0, 0);
+        return lp;
+    }
 
-        EditText et = new EditText(c);
-        et.setText(initial);
-        et.setTextColor(Color.WHITE);
-        et.setHintTextColor(0x66FFFFFF);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        et.setBackground(XenongramTheme.createGlassCardDrawable(10, 0x38FFFFFF, false));
-        int p = AndroidUtilities.dp(10);
-        et.setPadding(p, AndroidUtilities.dp(8), p, AndroidUtilities.dp(8));
-        if (multi) {
-            et.setMinLines(2);
-            et.setMaxLines(5);
-            et.setGravity(Gravity.TOP | Gravity.START);
-        } else {
-            et.setSingleLine(true);
-        }
+    private static LinearLayout.LayoutParams topLp(int dp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, AndroidUtilities.dp(2), 0, AndroidUtilities.dp(2));
-        root.addView(et, lp);
-        return et;
-    }
-
-    private static CheckBox addCheck(Context c, LinearLayout root, String text, boolean checked) {
-        CheckBox cb = new CheckBox(c);
-        cb.setText(text);
-        cb.setTextColor(Color.WHITE);
-        cb.setChecked(checked);
-        cb.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
-        root.addView(cb);
-        return cb;
-    }
-
-    private static TextView makeBtn(Context c, String text, boolean primary) {
-        TextView tv = new TextView(c);
-        tv.setText(text);
-        tv.setTextColor(Color.WHITE);
-        tv.setGravity(Gravity.CENTER);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(11), AndroidUtilities.dp(14), AndroidUtilities.dp(11));
-        tv.setBackground(primary
-                ? XenongramTheme.createAccentPillDrawable(14)
-                : XenongramTheme.createGlassCardDrawable(14, 0x44FFFFFF, false));
-        return tv;
-    }
-
-    private static LinearLayout.LayoutParams makeBtnLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, AndroidUtilities.dp(10), 0, AndroidUtilities.dp(2));
+        lp.setMargins(0, AndroidUtilities.dp(dp), 0, 0);
         return lp;
     }
 }

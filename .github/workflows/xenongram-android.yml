@@ -42,6 +42,18 @@ jobs:
             xenongram-android-v2-
             xenongram-android-gradle-
 
+      - name: Restore prebuilt NDK .cxx intermediates
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            TMessagesProj/.cxx
+            TMessagesProj/build/intermediates/cxx
+            TMessagesProj_AppStandalone/.cxx
+            TMessagesProj_AppStandalone/build/intermediates/cxx
+          key: xenongram-ndk-cxx-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', 'TMessagesProj/jni/xenongram_jni.cpp', 'TMessagesProj/jni/xenongram_rust/src/**') }}
+          restore-keys: |
+            xenongram-ndk-cxx-
+
       - name: Configure ccache
         run: |
           mkdir -p ~/.ccache
@@ -121,3 +133,14 @@ jobs:
             ~/.gradle/wrapper
             ~/.ccache
           key: xenongram-android-v2-${{ github.run_id }}
+
+      - name: Save prebuilt NDK .cxx intermediates
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            TMessagesProj/.cxx
+            TMessagesProj/build/intermediates/cxx
+            TMessagesProj_AppStandalone/.cxx
+            TMessagesProj_AppStandalone/build/intermediates/cxx
+          key: xenongram-ndk-cxx-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', 'TMessagesProj/jni/xenongram_jni.cpp', 'TMessagesProj/jni/xenongram_rust/src/**') }}
