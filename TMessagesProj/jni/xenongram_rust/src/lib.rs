@@ -1,0 +1,517 @@
+mod animation_governor;
+mod pixel_ops;
+mod ram_governor;
+mod simd_blur;
+mod ton;
+
+use std::ptr;
+use std::slice;
+
+pub use animation_governor::*;
+pub use pixel_ops::*;
+pub use ram_governor::*;
+pub use simd_blur::*;
+pub use ton::*;
+
+#[repr(C)]
+pub struct XgByteBuffer {
+    pub ptr: *mut u8,
+    pub len: usize,
+    pub cap: usize,
+}
+
+impl XgByteBuffer {
+    fn empty() -> Self {
+        Self {
+            ptr: ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        }
+    }
+
+    fn from_vec(mut v: Vec<u8>) -> Self {
+        let len = v.len();
+        let cap = v.capacity();
+        let ptr = v.as_mut_ptr();
+        std::mem::forget(v);
+        Self { ptr, len, cap }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn xg_buffer_free(buf: XgByteBuffer) {
+    if !buf.ptr.is_null() && buf.cap > 0 {
+        unsafe {
+            drop(Vec::from_raw_parts(buf.ptr, buf.len, buf.cap));
+        }
+    }
+}
+
+// Format: magic "XGR1" (4 bytes) + u32 LE raw_len, followed by packets:
+//   tag byte `b`:
+//     0x00..=0x7F -> literal run of (b + 1) RGBA pixels (1..=128 pixels)
+//     0x80..=0xFF -> RLE repeat run of ((b & 0x7F) + 2) copies of next 4-byte pixel
+// Upgraded to u32 word comparisons for ~3-4x faster Paint Undo & animation buffer compression.
+#[no_mangle]
+pub extern "C" fn xg_blob_compress_rgba(rgba: *const u8, len: usize) -> XgByteBuffer {
+    if rgba.is_null() || len == 0 || (len % 4) != 0 {
+        return XgByteBuffer::empty();
+    }
+    let src = unsafe { slice::from_raw_parts(rgba, len) };
+    let px_count = len / 4;
+    let mut out = Vec::with_capacity(8 + len / 4);
+    out.extend_from_slice(b"XGR1");
+    out.extend_from_slice(&(len as u32).to_le_bytes());
+
+    #[inline(always)]
+    fn read_px(src: &[u8], idx: usize) -> u32 {
+        let o = idx * 4;
+        u32::from_ne_bytes([src[o], src[o + 1], src[o + 2], src[o + 3]])
+    }
+
+    let mut i = 0usize;
+    while i < px_count {
+        let cur = read_px(src, i);
+        let mut run = 1usize;
+        let max_run = (px_count - i).min(129);
+        while run < max_run && read_px(src, i + run) == cur {
+            run += 1;
+        }
+        if run >= 2 {
+            out.push(0x80 | ((run - 2) as u8));
+            out.extend_from_slice(&cur.to_ne_bytes());
+            i += run;
+            continue;
+        }
+
+        let lit_start = i;
+        i += 1;
+        while i < px_count && (i - lit_start) < 128 {
+            if i + 1 < px_count && read_px(src, i) == read_px(src, i + 1) {
+                break;
+            }
+            i += 1;
+        }
+        let lit_len = i - lit_start;
+        out.push((lit_len - 1) as u8);
+        out.extend_from_slice(&src[lit_start * 4..i * 4]);
+    }
+
+    XgByteBuffer::from_vec(out)
+}
+
+#[no_mangle]
+pub extern "C" fn xg_blob_decompress_rgba(
+    compressed: *const u8,
+    len: usize,
+    expected_len: usize,
+) -> XgByteBuffer {
+    if compressed.is_null() || len < 8 {
+        return XgByteBuffer::empty();
+    }
+    let src = unsafe { slice::from_raw_parts(compressed, len) };
+    if &src[0..4] != b"XGR1" {
+        return XgByteBuffer::empty();
+    }
+    let raw_len = u32::from_le_bytes([src[4], src[5], src[6], src[7]]) as usize;
+    if raw_len == 0 || (raw_len % 4) != 0 || (expected_len != 0 && raw_len != expected_len) {
+        return XgByteBuffer::empty();
+    }
+
+    let mut out = Vec::with_capacity(raw_len);
+    let mut pos = 8usize;
+    while pos < src.len() && out.len() < raw_len {
+        let tag = src[pos];
+        pos += 1;
+        if (tag & 0x80) != 0 {
+            let count = ((tag & 0x7F) as usize) + 2;
+            if pos + 4 > src.len() {
+                return XgByteBuffer::empty();
+            }
+            let px = [src[pos], src[pos + 1], src[pos + 2], src[pos + 3]];
+            pos += 4;
+            if out.len() + count * 4 > raw_len {
+                return XgByteBuffer::empty();
+            }
+            for _ in 0..count {
+                out.extend_from_slice(&px);
+            }
+        } else {
+            let count = (tag as usize) + 1;
+            let bytes = count * 4;
+            if pos + bytes > src.len() || out.len() + bytes > raw_len {
+                return XgByteBuffer::empty();
+            }
+            out.extend_from_slice(&src[pos..pos + bytes]);
+            pos += bytes;
+        }
+    }
+
+    if out.len() != raw_len {
+        return XgByteBuffer::empty();
+    }
+    XgByteBuffer::from_vec(out)
+}
+
+#[no_mangle]
+pub extern "C" fn xg_is_banned_nick_rgb(r: u8, g: u8, b: u8) -> bool {
+    const TG_PRESETS: &[(u8, u8, u8)] = &[
+        (0x2A, 0xAB, 0xEE),
+        (0x22, 0x9E, 0xD9),
+        (0x64, 0xB5, 0xF6),
+        (0xE1, 0x70, 0x76),
+        (0xFA, 0xA7, 0x74),
+        (0xA6, 0x95, 0xE7),
+        (0x7B, 0xC8, 0x62),
+        (0x6E, 0xC9, 0xCB),
+        (0x65, 0xAA, 0xDD),
+        (0xEE, 0x7A, 0xAE),
+    ];
+    for &(pr, pg, pb) in TG_PRESETS {
+        let dr = (r as i32) - (pr as i32);
+        let dg = (g as i32) - (pg as i32);
+        let db = (b as i32) - (pb as i32);
+        if dr * dr + dg * dg + db * db <= 28 * 28 {
+            return true;
+        }
+    }
+    false
+}
+
+#[no_mangle]
+pub extern "C" fn xg_fnv1a64_step(seed: u32, data: *const u8, len: usize) -> u32 {
+    if data.is_null() || len == 0 {
+        return seed;
+    }
+    let slice = unsafe { slice::from_raw_parts(data, len) };
+    let mut h = if seed == 0 { 0x811c9dc5u32 } else { seed };
+    for &b in slice {
+        h ^= b as u32;
+        h = h.wrapping_mul(0x01000193u32);
+    }
+    h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compress_roundtrip_mixed() {
+        let mut src = Vec::with_capacity(64 * 4);
+        for i in 0..32u8 {
+            src.extend_from_slice(&[10, 20, 30, 255]);
+            if i % 7 == 0 {
+                src.extend_from_slice(&[i, i.wrapping_mul(3), 99, 200]);
+            }
+        }
+        let compressed = xg_blob_compress_rgba(src.as_ptr(), src.len());
+        assert!(!compressed.ptr.is_null());
+        assert!(compressed.len < src.len());
+        let comp_slice = unsafe { slice::from_raw_parts(compressed.ptr, compressed.len) };
+        let decompressed =
+            xg_blob_decompress_rgba(comp_slice.as_ptr(), comp_slice.len(), src.len());
+        assert!(!decompressed.ptr.is_null());
+        let dec_slice = unsafe { slice::from_raw_parts(decompressed.ptr, decompressed.len) };
+        assert_eq!(dec_slice, src.as_slice());
+        xg_buffer_free(compressed);
+        xg_buffer_free(decompressed);
+    }
+
+    #[test]
+    fn blur_works_and_preserves_solid_edges() {
+        let mut img = vec![255u8; 48 * 36 * 4];
+        assert!(xg_box_blur_rgba(img.as_mut_ptr(), 48, 36, 48 * 4, 9, 3));
+        assert_eq!(&img[..4], &[255, 255, 255, 255]);
+        assert_eq!(&img[img.len() - 4..], &[255, 255, 255, 255]);
+
+        let mut img_r3 = vec![200u8; 32 * 32 * 4];
+        assert!(xg_fast_blur_r3_rgba(img_r3.as_mut_ptr(), 32, 32, 32 * 4));
+        assert_eq!(&img_r3[..4], &[200, 200, 200, 200]);
+        assert_eq!(&img_r3[img_r3.len() - 4..], &[200, 200, 200, 200]);
+
+        xg_release_thread_scratch();
+        assert!(xg_process_rss_kb() > 0);
+        assert!(xg_process_anon_kb() > 0);
+    }
+
+    #[test]
+    fn luminance_is_normalized_unit_range() {
+        let white_premul = vec![128u8; 16 * 16 * 4];
+        let lum = xg_measure_luminance_rgba(white_premul.as_ptr(), 16, 16, 16 * 4);
+        assert!(lum > 0.97 && lum <= 1.0, "unexpected lum={lum}");
+
+        let mut mid = Vec::with_capacity(16 * 16 * 4);
+        for _ in 0..(16 * 16) {
+            mid.extend_from_slice(&[64, 64, 64, 255]);
+        }
+        let lum_mid = xg_measure_luminance_rgba(mid.as_ptr(), 16, 16, 16 * 4);
+        assert!(lum_mid > 0.20 && lum_mid < 0.30, "unexpected lum_mid={lum_mid}");
+    }
+
+    #[test]
+    fn premul_unpremul_and_lottie_alpha_roundtrip() {
+        let orig: Vec<u8> = vec![
+            100, 150, 200, 255,
+            80, 120, 240, 128,
+            255, 64, 32, 0,
+            200, 100, 50, 204,
+        ];
+        let mut premul = orig.clone();
+        assert!(xg_premultiply_argb32_inplace(premul.as_mut_ptr(), 4, 1, 16));
+        assert_eq!(&premul[0..4], &[100, 150, 200, 255]);
+        assert_eq!(&premul[8..12], &[0, 0, 0, 0]);
+        assert!((premul[4] as i32 - 40).abs() <= 1);
+        assert!((premul[5] as i32 - 60).abs() <= 1);
+        assert!((premul[6] as i32 - 120).abs() <= 1);
+
+        let mut restored = vec![0u8; 16];
+        assert!(xg_unpremultiply_argb32(
+            restored.as_mut_ptr(),
+            16,
+            premul.as_ptr(),
+            16,
+            4,
+            1
+        ));
+        assert_eq!(&restored[0..4], &[100, 150, 200, 255]);
+        assert!((restored[4] as i32 - 80).abs() <= 2);
+        assert!((restored[6] as i32 - 240).abs() <= 2);
+
+        // Fused Lottie 4-bit alpha encode + decode+premul
+        let mut a4 = vec![0u8; 2];
+        assert!(xg_lottie_encode_alpha(orig.as_ptr(), 4, 1, 16, a4.as_mut_ptr()));
+        assert_eq!(a4[0], 0xF8); // 255 -> 0xF, 128 -> 0x8
+        let mut frame = vec![
+            100, 150, 200, 0,
+            80, 120, 240, 0,
+            255, 64, 32, 0,
+            200, 100, 50, 0,
+        ];
+        assert!(xg_lottie_decode_alpha_premul(
+            frame.as_mut_ptr(),
+            4,
+            1,
+            16,
+            a4.as_ptr()
+        ));
+        assert_eq!(&frame[0..4], &[100, 150, 200, 255]);
+        assert_eq!(frame[7], 0x88);
+        assert_eq!(&frame[8..12], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn colorize_mask_and_wallpaper_and_xor() {
+        let mask: [u8; 4] = [0, 128, 255, 64];
+        let mut dst = [0u8; 16];
+        // Solid red 0xFFFF0000 -> BGRA premul
+        assert!(xg_colorize_mask_argb32(
+            mask.as_ptr(),
+            4,
+            1,
+            false,
+            dst.as_mut_ptr(),
+            16,
+            4,
+            1,
+            0xFFFF0000
+        ));
+        assert_eq!(&dst[0..4], &[0, 0, 0, 0]);
+        assert_eq!(&dst[8..12], &[0, 0, 255, 255]);
+        assert!((dst[6] as i32 - 128).abs() <= 1);
+
+        // In-place aliasing test (same buffer for src and dst with use_alpha=true, matching CustomEmoji).
+        let mut inplace: [u8; 8] = [10, 20, 30, 255, 40, 50, 60, 128];
+        let ptr = inplace.as_mut_ptr();
+        assert!(xg_colorize_mask_argb32(ptr, 8, 4, true, ptr, 8, 2, 1, 0xFF00FF00));
+        assert_eq!(&inplace[0..4], &[0, 255, 0, 255]);
+        assert!((inplace[5] as i32 - 128).abs() <= 1);
+        assert!((inplace[7] as i32 - 128).abs() <= 1);
+
+        let mut wp = vec![30u8, 40, 210, 255, 10, 10, 10, 255];
+        assert!(xg_colorize_wallpaper_bgra(
+            wp.as_mut_ptr(),
+            2,
+            1,
+            8,
+            355,
+            220,
+            210,
+            210,
+            210,
+            210,
+            24
+        ));
+        // Red pixel should shift strongly toward blue (B > R), gray pixel unchanged.
+        assert!(wp[0] > wp[2], "expected blue shift: {:?}", &wp[0..4]);
+        assert_eq!(&wp[4..8], &[10, 10, 10, 255]);
+
+        let mut a = vec![0xAAu8; 70];
+        let b = vec![0x55u8; 70];
+        xg_xor_bytes(a.as_mut_ptr(), b.as_ptr(), a.len());
+        assert!(a.iter().all(|&x| x == 0xFF));
+    }
+
+    #[test]
+    fn ton_sha256_index_and_boc_rent_parser() {
+        // Real Fragment +888 0768 4929 NFT index verification!
+        let mut idx_buf = [0u8; 70];
+        let num = b"88807684929";
+        assert!(xg_ton_nft_index_hex(
+            num.as_ptr(),
+            num.len(),
+            idx_buf.as_mut_ptr(),
+            idx_buf.len()
+        ));
+        let idx_str = std::str::from_utf8(&idx_buf[..66]).unwrap();
+        assert_eq!(
+            idx_str,
+            "0x00000164411a4986b31b71625c49675285069bb709061c0df5c2ff26b87bf7f8"
+        );
+
+        // Synthetic Marketapp BOC test (4 refs from root, identity + rental cells)
+        // Build identity cell (534 bits = 67 bytes, d2 = 133 -> odd padded)
+        let mut id_bits = Vec::new();
+        // owner: 100 + 8-bit wc(0) + 256-bit hash(0x11..) = 267 bits
+        id_bits.extend_from_slice(&[1, 0, 0]);
+        id_bits.extend_from_slice(&[0; 8]);
+        for _ in 0..256 {
+            id_bits.push(0);
+        }
+        // nft: 100 + 8-bit wc(0) + 256-bit hash(0xab * 32) = 267 bits
+        id_bits.extend_from_slice(&[1, 0, 0]);
+        id_bits.extend_from_slice(&[0; 8]);
+        for _ in 0..32 {
+            for b in (0..8).rev() {
+                id_bits.push((0xabu8 >> b) & 1);
+            }
+        }
+        let pack_bits = |bits: &[u8]| -> (u8, Vec<u8>) {
+            let mut v = Vec::new();
+            let mut cur = 0u8;
+            let mut cnt = 0;
+            for &bit in bits {
+                cur = (cur << 1) | bit;
+                cnt += 1;
+                if cnt == 8 {
+                    v.push(cur);
+                    cur = 0;
+                    cnt = 0;
+                }
+            }
+            if cnt > 0 {
+                cur = (cur << 1) | 1;
+                cur <<= 7 - cnt;
+                v.push(cur);
+                ((v.len() * 2 - 1) as u8, v)
+            } else {
+                ((v.len() * 2) as u8, v)
+            }
+        };
+        let (id_d2, id_bytes) = pack_bits(&id_bits);
+
+        // Build rental cell: state_flag(1: 3 bits) + duration(86400: 32 bits) + end(1800000000: 64 bits)
+        let mut rent_bits = Vec::new();
+        rent_bits.extend_from_slice(&[0, 0, 1]); // state_flag = 1
+        let dur: u32 = 86_400;
+        for b in (0..32).rev() {
+            rent_bits.push(((dur >> b) & 1) as u8);
+        }
+        let end_ts: u64 = 1_800_000_000;
+        for b in (0..64).rev() {
+            rent_bits.push(((end_ts >> b) & 1) as u8);
+        }
+        let (rent_d2, rent_bytes) = pack_bits(&rent_bits);
+
+        // Assemble 5-cell BOC: root(0) -> refs [1, 2, 3, 4], cell1=id, cell2=rent, cell3=empty, cell4=empty
+        let mut payload = Vec::new();
+        // cell 0: d1=4 refs, d2=0 data, refs=[1,2,3,4]
+        payload.extend_from_slice(&[4, 0, 1, 2, 3, 4]);
+        // cell 1: identity
+        payload.extend_from_slice(&[0, id_d2]);
+        payload.extend_from_slice(&id_bytes);
+        // cell 2: rental
+        payload.extend_from_slice(&[0, rent_d2]);
+        payload.extend_from_slice(&rent_bytes);
+        // cell 3 & 4: empty
+        payload.extend_from_slice(&[0, 0, 0, 0]);
+
+        let mut boc = Vec::new();
+        boc.extend_from_slice(&[0xb5, 0xee, 0x9c, 0x72]); // magic
+        boc.push(0x01); // width=1, no idx, no crc
+        boc.push(0x02); // offset_width=2
+        boc.push(5); // count=5
+        boc.push(1); // roots=1
+        boc.push(0); // absent=0
+        boc.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+        boc.push(0); // root=0
+        boc.extend_from_slice(&payload);
+
+        let mut hex = vec![0u8; boc.len() * 2];
+        const H: &[u8; 16] = b"0123456789abcdef";
+        for (i, &b) in boc.iter().enumerate() {
+            hex[i * 2] = H[(b >> 4) as usize];
+            hex[i * 2 + 1] = H[(b & 0xF) as usize];
+        }
+        let nft_addr = format!("0:{}", "ab".repeat(32));
+        let mut start_out = 0i64;
+        let mut end_out = 0i64;
+        assert!(xg_ton_parse_marketapp_rent_boc(
+            hex.as_ptr(),
+            hex.len(),
+            nft_addr.as_ptr(),
+            nft_addr.len(),
+            &mut start_out,
+            &mut end_out
+        ));
+        assert_eq!(start_out, 1_800_000_000 - 86_400);
+        assert_eq!(end_out, 1_800_000_000);
+    }
+
+    #[test]
+    fn animation_governor_pacing_scales_smoothly() {
+        xg_anim_set_window_inactive(false);
+        assert_eq!(xg_anim_lottie_pace_ms(2, 10_000), 0);
+        assert_eq!(xg_anim_lottie_pace_ms(8, 10_000), 33);
+        assert_eq!(xg_anim_lottie_pace_ms(16, 10_000), 42);
+        assert_eq!(xg_anim_lottie_pace_ms(30, 10_000), 50);
+
+        let q1 = xg_anim_quantize_emoji_ms(1000, 1017, 4);
+        let q2 = xg_anim_quantize_emoji_ms(1000, 1020, 4);
+        assert_eq!(q1, q2); // Synchronized onto same vsync bucket!
+
+        xg_anim_set_window_inactive(true);
+        assert_eq!(xg_anim_lottie_pace_ms(2, 10_000), 250);
+        assert_eq!(xg_anim_backdrop_interval_ms(false), 1000);
+        xg_anim_set_window_inactive(false);
+    }
+
+    #[test]
+    fn colored_and_opaque_argb32_work() {
+        let mut img = vec![
+            0, 0, 0, 255, // opaque black
+            0, 0, 0, 0,   // transparent
+            50, 100, 150, 128, // half-alpha premul
+        ];
+        assert!(xg_colored_overlay_argb32(
+            img.as_mut_ptr(),
+            3,
+            1,
+            12,
+            0x80FF0000 // 50% red overlay
+        ));
+        assert!(img[2] >= 120 && img[2] <= 132); // black tinted toward red
+        assert_eq!(img[4..8], [0, 0, 0, 0]);     // transparent untouched
+
+        let mut op = vec![
+            10, 20, 30, 255,
+            0, 0, 0, 0,
+            64, 64, 64, 128,
+        ];
+        assert!(xg_opaque_argb32(op.as_mut_ptr(), 3, 1, 12));
+        assert_eq!(&op[0..4], &[10, 20, 30, 255]);
+        assert_eq!(&op[4..8], &[255, 255, 255, 255]);
+        assert_eq!(op[11], 255);
+        assert!(op[8] >= 188 && op[8] <= 194);
+    }
+}

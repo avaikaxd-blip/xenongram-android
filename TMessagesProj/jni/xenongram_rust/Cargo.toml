@@ -1,0 +1,14 @@
+[package]
+name = "xenongram_core"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+name = "xenongram_core"
+crate-type = ["staticlib"]
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = false
+panic = "abort"

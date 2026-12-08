@@ -1,0 +1,85 @@
+name: Xenongram Android APK
+
+on:
+  push:
+    branches: [ main, master, xenongram ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk/* /usr/local/lib/android/sdk/platforms/android-33 /usr/local/lib/android/sdk/platforms/android-34 || true
+          df -h
+
+      - name: Checkout Xenongram Android (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Cache Gradle & Android SDK packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: xenongram-android-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle.properties') }}
+          restore-keys: |
+            xenongram-android-gradle-
+
+      - name: Install Android SDK 36, NDK 27.2.12479018 & CMake 3.22.1
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+
+      - name: Build native Rust xenongram_core (aarch64-linux-android)
+        run: |
+          rustup target add aarch64-linux-android
+          cd TMessagesProj/jni/xenongram_rust
+          cargo test --offline
+          cargo build --release --target aarch64-linux-android --offline
+          mkdir -p ../prebuild/lib/arm64-v8a
+          cp target/aarch64-linux-android/release/libxenongram_core.a ../prebuild/lib/arm64-v8a/libxenongram_core.a
+          ls -lh ../prebuild/lib/arm64-v8a/libxenongram_core.a
+
+      - name: Build Xenongram Standalone APK (arm64-v8a)
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4"
+        run: |
+          chmod +x gradlew
+          ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone --stacktrace
+
+      - name: Package & verify Xenongram.apk
+        run: |
+          mkdir -p dist
+          APK_PATH=$(find TMessagesProj_AppStandalone/build/outputs/apk -type f -name "*.apk" | head -n 1)
+          echo "Found APK: $APK_PATH"
+          test -n "$APK_PATH"
+          cp "$APK_PATH" dist/Xenongram.apk
+          ls -lh dist/Xenongram.apk
+          unzip -l dist/Xenongram.apk | grep -E "libxenongram\.so|libtmessages\.49\.so|AndroidManifest\.xml"
+
+      - name: Upload Xenongram APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xenongram-Android-arm64-v8a
+          path: dist/Xenongram.apk
+          retention-days: 30
